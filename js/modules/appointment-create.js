@@ -133,7 +133,84 @@ function refreshPackageLinkForPatient() {
     const conteo = global.PanelPackages?.getPackageSessionCounts?.(p) || {};
     return Number(conteo.available ?? (Number(p.sesiones || 0) - Number(p.consumidas || 0))) > 0;
   });
-  if (usable.length === 1) selectPackageForAppointment(usable[0].id);
+  if (usable.length === 1 && !document.getElementById('ncNewPackage')?.checked) selectPackageForAppointment(usable[0].id);
+}
+
+// Paquete nuevo desde "Nueva cita": se crea al guardar la cita y esta cita
+// queda como sesión 1. Las siguientes citas del paciente se vinculan solas.
+function _newPackageData() {
+  if (!document.getElementById('ncNewPackage')?.checked) return null;
+  const sesiones = parseInt(document.getElementById('ncNpSesiones')?.value || '0', 10);
+  const modo = document.getElementById('ncNpModo')?.value || 'PAGO_POR_SESION';
+  const valor = parsePrecio(document.getElementById('ncNpValor')?.value || '');
+  const abono = modo === 'PAGO_POR_SESION' ? 0 : parsePrecio(document.getElementById('ncNpAbono')?.value || '');
+  // Segundo pago a la mitad: antes de la sesión siguiente a la mitad (5 → sesión 3).
+  const sesionSegundoPago = Math.min(sesiones, Math.floor(sesiones / 2) + 1);
+  return { sesiones, modo, valor, abono, sesionSegundoPago };
+}
+function updateNewPackage() {
+  const d = _newPackageData();
+  const help = document.getElementById('ncNpHelp');
+  const label = document.getElementById('ncNpValorLabel');
+  const abonoWrap = document.getElementById('ncNpAbonoWrap');
+  const porSesion = (document.getElementById('ncNpModo')?.value || 'PAGO_POR_SESION') === 'PAGO_POR_SESION';
+  if (label) label.textContent = porSesion ? 'Valor por sesión *' : 'Valor total del paquete *';
+  if (abonoWrap) abonoWrap.style.display = porSesion ? 'none' : 'block';
+  if (!d || !help) return;
+  const abonoEl = document.getElementById('ncNpAbono');
+  if (d.modo === 'MITAD_Y_MITAD' && abonoEl && !abonoEl.dataset.touched && d.valor > 0) { abonoEl.value = fmtPeso(Math.round(d.valor / 2)); d.abono = Math.round(d.valor / 2); }
+  if (porSesion && d.valor > 0) {
+    const precio = document.getElementById('ncPrice');
+    if (precio) { precio.value = fmtPeso(d.valor); try { calcDescuento(); } catch (_) {} }
+  }
+  help.textContent = d.sesiones >= 2 && d.valor > 0
+    ? (porSesion
+      ? `Paquete de ${d.sesiones} sesiones · paga ${fmtPeso(d.valor)} cada sesión · esta cita será la sesión 1 de ${d.sesiones}.`
+      : d.modo === 'MITAD_Y_MITAD'
+        ? `Paquete de ${d.sesiones} sesiones · total ${fmtPeso(d.valor)} · paga ${fmtPeso(d.abono)} hoy y ${fmtPeso(Math.max(0, d.valor - d.abono))} antes de la sesión ${d.sesionSegundoPago}. El panel te lo recuerda ese día.`
+        : `Paquete de ${d.sesiones} sesiones · total ${fmtPeso(d.valor)} · abonó ${fmtPeso(d.abono)} · debe ${fmtPeso(Math.max(0, d.valor - d.abono))} · esta cita será la sesión 1 de ${d.sesiones}.`)
+    : 'Escribe cuántas sesiones tiene y el valor.';
+}
+function toggleNewPackage() {
+  const on = !!document.getElementById('ncNewPackage')?.checked;
+  const panel = document.getElementById('ncNewPackagePanel');
+  if (panel) panel.style.display = on ? 'block' : 'none';
+  if (on && document.getElementById('ncPackageLink')?.value) selectPackageForAppointment('');
+  if (on && !document.getElementById('ncNpValor')?.value) {
+    const actual = parsePrecio(document.getElementById('ncPrice')?.value || '');
+    if (actual > 0 && document.getElementById('ncNpValor')) document.getElementById('ncNpValor').value = fmtPeso(actual);
+  }
+  updateNewPackage();
+}
+function _createPackageFromBooking(d, name, phone, serv, fecha) {
+  const pk = global.PanelPackages;
+  if (!pk?._getPkAsignados || !pk?._savePkAsignados) throw new Error('El módulo de paquetes no está disponible');
+  const porSesion = d.modo === 'PAGO_POR_SESION';
+  const venc = new Date((fecha || today()) + 'T12:00:00'); venc.setDate(venc.getDate() + 90);
+  const record = {
+    id:'pk_' + Date.now(), paciente:name, telefono:String(phone || '').replace(/\D/g, ''),
+    nombre:`Paquete ${d.sesiones} sesiones · ${serv}`, sesiones:d.sesiones, consumidas:0, sesionesIniciales:0,
+    consumoCitas:[], reservasCitas:[], precio:'',
+    valorTotal: porSesion ? d.valor * d.sesiones : d.valor, abonado: porSesion ? 0 : Math.min(d.abono, d.valor),
+    modalidadPago: porSesion ? 'PAGO_POR_SESION' : 'PAQUETE_COMPLETO', planCuotas: d.modo === 'MITAD_Y_MITAD' ? 'DOS_CUOTAS' : 'UNA_CUOTA',
+    cuotas: porSesion ? [] : d.modo === 'MITAD_Y_MITAD'
+      ? [
+        {numero:1, valor:Math.min(d.abono, d.valor), pagado:Math.min(d.abono, d.valor), estado:'PAGADA', concepto:'Primera cuota', fechaPago:today()},
+        {numero:2, valor:Math.max(0, d.valor - d.abono), pagado:0, estado:d.valor - d.abono > 0 ? 'PENDIENTE' : 'PAGADA', concepto:`Segunda cuota · antes de sesión ${d.sesionSegundoPago}`, cobrarAntesSesion:d.sesionSegundoPago}
+      ]
+      : [{numero:1, valor:d.valor, pagado:Math.min(d.abono, d.valor), estado:d.abono >= d.valor ? 'PAGADA' : 'PENDIENTE', concepto:'Pago del paquete'}],
+    valorPorSesion: porSesion ? d.valor : 0, fechaCompra: today(), vencimiento: venc.toISOString().slice(0, 10),
+    creadoDesde:'Nueva cita'
+  };
+  const all = pk._getPkAsignados();
+  all.push(record);
+  pk._savePkAsignados(all);
+  return record;
+}
+function _removePackage(id) {
+  const pk = global.PanelPackages;
+  if (!pk?._getPkAsignados || !id) return;
+  pk._savePkAsignados(pk._getPkAsignados().filter(p => String(p.id) !== String(id)), [id]);
 }
 
 function applySelectedPackage() {
@@ -271,6 +348,12 @@ async function submitAdminBookingMulti() {
     gimnasioData = { gimnasio:gymSel, descuentoCliente:fmtPeso(descuento), comisionGym:fmtPeso(comision), ingresoReal:fmtPeso(ingresoReal), margenPct:margen+'%' };
   }
 
+  const newPackage = isCourtesy ? null : _newPackageData();
+  if (newPackage) {
+    if (!(newPackage.sesiones >= 2) || !(newPackage.valor > 0)) { toast('Completa las sesiones y el valor del paquete nuevo', 'err'); restoreSubmitButton(); return; }
+    if (newPackage.modo === 'PAQUETE_COMPLETO' && newPackage.abono > newPackage.valor) { toast('El abono no puede superar el valor del paquete', 'err'); restoreSubmitButton(); return; }
+  }
+
   const baseData = {
     name, phone,
     email:     document.getElementById('ncEmail').value.trim(),
@@ -317,6 +400,16 @@ async function submitAdminBookingMulti() {
   let creadas = 0, errores = 0;
   const erroresDetalle = [];
   const avisosProfesional = [];
+  let paqueteNuevo = null;
+  if (newPackage) {
+    try {
+      paqueteNuevo = _createPackageFromBooking(newPackage, name, phone, serv, fechas[0]?.date);
+      baseData.packageId = paqueteNuevo.id;
+      if (paqueteNuevo.modalidadPago === 'PAGO_POR_SESION') { baseData.priceP = fmtPeso(newPackage.valor); baseData.priceD = fmtPeso(newPackage.valor); }
+    } catch (e) {
+      toast(e.message || 'No se pudo crear el paquete', 'err'); restoreSubmitButton(); return;
+    }
+  }
   for (let i = 0; i < fechas.length; i++) {
     document.getElementById('ncSubmitLabel').textContent = `Creando ${i+1}/${fechas.length}...`;
     const data = { ...baseData, date: fechas[i].date, time: fechas[i].time };
@@ -350,6 +443,8 @@ async function submitAdminBookingMulti() {
   }
 
   restoreSubmitButton();
+  if (paqueteNuevo && creadas === 0) _removePackage(paqueteNuevo.id);
+  else if (paqueteNuevo) setTimeout(() => toast(`📦 Paquete de ${paqueteNuevo.sesiones} sesiones creado para ${name}`, 'ok'), 1200);
   if (avisosProfesional.length) setTimeout(() => toast([...new Set(avisosProfesional)].join(' · '), 'warn'), 2500);
 
   if (errores > 0) {
@@ -723,6 +818,8 @@ function clearNuevaCita() {
   document.getElementById('ncMod').value='Presencial';
   const atendidoPor = document.getElementById('ncAtendidoPor');
   if (atendidoPor) atendidoPor.value = '';
+  const newPk = document.getElementById('ncNewPackage');
+  if (newPk) { newPk.checked = false; ['ncNpValor','ncNpAbono'].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; delete el.dataset.touched; } }); const s = document.getElementById('ncNpSesiones'); if (s) s.value = '5'; toggleNewPackage(); }
   _cobrarDesplazamiento = true;
   const _dWrap = document.getElementById('ncDesplazamientoWrap');
   if (_dWrap) _dWrap.style.display = 'none';
@@ -827,6 +924,8 @@ function agendarDesdeSeg(encNombre, encTel, encEmail) {
 }
 
   global.PanelAppointmentCreate = Object.freeze({
+    toggleNewPackage,
+    updateNewPackage,
     bookWaitPatient,
     agendarHoy,
     calcAbono,

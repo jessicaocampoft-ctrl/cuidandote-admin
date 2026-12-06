@@ -145,7 +145,7 @@
     else if (!choice) note = '<span class="pc-hint warn">Sin asignar</span>';
     return `<div class="pc-row${done ? ' done' : ''}">
       <strong class="pc-hour">${escHtml(c.hora || '—')}</strong>
-      <div class="pc-who"><b>${escHtml(c.nombre || 'Paciente')}</b><span>${escHtml(c.servicio || '')}${c.estado ? ' · ' + escHtml(c.estado) : ''}</span>${note}</div>
+      <div class="pc-who"><b>${escHtml(c.nombre || 'Paciente')}</b><span>${escHtml(c.servicio || '')}${c.estado ? ' · ' + escHtml(c.estado) : ''}</span>${note}${packageLine(c)}</div>
       <div class="pc-pills" role="group" aria-label="¿Quién atendió a ${escHtml(c.nombre || 'esta persona')}?">${buttons}${noShow}</div>
     </div>`;
   }
@@ -260,6 +260,82 @@
     load(true);
   }
 
+  // Paquetes pago por sesión: muestra "Sesión 2 de 5" y permite registrar el
+  // pago de la sesión desde el cierre del día, sin ir a Finanzas.
+  const METHODS = ['Efectivo', 'Transferencia', 'Nequi', 'Daviplata', 'Tarjeta'];
+  const _paying = new Set();
+  function packageLine(c) {
+    const due = global.PanelPackages?.dueInstallmentForAppointment?.(c);
+    if (due) {
+      const left = Math.max(0, Number((global.PanelPackages?.getPackageSessionCounts?.(due.paquete) || {}).available ?? 0));
+      const wa = installmentWhatsApp(c, due);
+      if (!due.toca) return `<span class="pc-pkg">📦 Sesión ${due.sesion} de ${due.paquete.sesiones} · segundo pago de ${money(due.pendiente)} antes de la sesión ${due.sesionCobro}</span>${due.sesion === due.sesionCobro - 1 && wa ? `<span class="pc-pay"><a class="btn btn-sm pc-wa" href="${wa}" target="_blank" rel="noopener">Recordarle por WhatsApp</a></span>` : ''}`;
+      const busy = _paying.has(String(c.id));
+      return `<span class="pc-pkg due">📦 Sesión ${due.sesion} de ${due.paquete.sesiones} · toca el segundo pago: ${money(due.pendiente)} · le quedan ${left} sin agendar</span>
+        <span class="pc-pay"><select id="pcPayMethod-${attr(c.id)}" aria-label="Medio de pago">${METHODS.map(m => `<option>${m}</option>`).join('')}</select>
+        <button type="button" class="btn btn-teal btn-sm" ${busy ? 'disabled' : ''} onclick="PanelProfessionalClose.payInstallment('${attr(c.id)}')">${busy ? 'Guardando…' : `Pagó ${money(due.pendiente)}`}</button>${wa ? `<a class="btn btn-sm pc-wa" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</span>`;
+    }
+    const f = global.PanelPackages?.getAppointmentFinancialSummary?.(c);
+    if (!f || !f.packageRecord) return '';
+    const p = f.packageRecord;
+    const counts = global.PanelPackages?.getPackageSessionCounts?.(p) || {};
+    const left = Math.max(0, Number(counts.available ?? 0));
+    const tail = ` · le quedan ${left} sin agendar`;
+    if (f.kind === 'package-session-due') {
+      const amount = Math.round(Number(f.appointmentBalance ?? f.price ?? 0));
+      const busy = _paying.has(String(c.id));
+      return `<span class="pc-pkg due">📦 ${escHtml(String(f.label).replace(/^Paquete pago por sesión · /, ''))}${tail}</span>
+        <span class="pc-pay"><select id="pcPayMethod-${attr(c.id)}" aria-label="Medio de pago">${METHODS.map(m => `<option>${m}</option>`).join('')}</select>
+        <button type="button" class="btn btn-teal btn-sm" ${busy ? 'disabled' : ''} onclick="PanelProfessionalClose.payPackageSession('${attr(c.id)}')">${busy ? 'Guardando…' : `Pagó ${money(amount)}`}</button></span>`;
+    }
+    return `<span class="pc-pkg">📦 ${escHtml(f.label)}${tail}</span>`;
+  }
+  // Mensaje al paciente para recordarle el segundo pago del paquete.
+  function installmentWhatsApp(c, due) {
+    const tel = String(c.telefono || due.paquete.telefono || '').replace(/\D/g, '').slice(-10);
+    if (tel.length < 10) return '';
+    const first = String(c.nombre || due.paquete.paciente || '').trim().split(/\s+/)[0];
+    const cuando = due.toca ? 'en tu sesión de hoy' : `en tu próxima sesión (la ${due.sesionCobro} de ${due.paquete.sesiones})`;
+    const msg = `Hola ${first}! 😊 Te recordamos que ${cuando} corresponde el segundo pago de tu ${due.paquete.nombre || 'paquete'}: ${money(due.pendiente)}. Puedes pagarlo en la sesión o por transferencia y nos envías el comprobante. ¡Gracias! — Cuidándote Fisioterapia`;
+    return `https://wa.me/57${tel}?text=${encodeURIComponent(msg)}`;
+  }
+  function money(v) { return '$' + Math.round(Number(v) || 0).toLocaleString('es-CO'); }
+
+  async function payPackageSession(encodedId) {
+    const id = decodeURIComponent(encodedId);
+    const cita = (allData.citas || []).find(x => String(x.id) === id);
+    const f = cita && global.PanelPackages?.getAppointmentFinancialSummary?.(cita);
+    if (!f || f.kind !== 'package-session-due' || _paying.has(id)) return;
+    const amount = Math.round(Number(f.appointmentBalance ?? f.price ?? 0));
+    if (!(amount > 0)) { notify('Esta sesión no tiene valor para cobrar', 'err'); return; }
+    const method = document.getElementById(`pcPayMethod-${attr(id)}`)?.value || 'Efectivo';
+    _paying.add(id); rerender();
+    try {
+      const payload = { citaId:id, cliente:cita.nombre || '', servicioPlan:`${f.packageRecord.nombre || 'Paquete'} · ${cita.servicio || ''}`, valorEsperado:String(amount), valorRecibido:String(amount), medioPago:method, cuentaReceptora:'', fechaPago:todayStr(), comprobante:'', estadoPago:'PAGO_APROBADO', observaciones:'Pago de sesión de paquete registrado en el cierre del día.', approveNow:true };
+      const d = await global.PanelApi.fetchJsonWithTimeout(APPS_SCRIPT_URL, { method:'POST', body:JSON.stringify({ action:'savePaymentAndApprove', token:TOKEN, data:payload }) }, 70000, true);
+      if (!d || !d.ok) throw new Error((d && d.error) || 'No se pudo guardar el pago');
+      cita.estadoPago = 'PAGO_APROBADO';
+      try { await global.PanelPayments?.loadOperationsData?.({ force:true }); } catch (_) {}
+      notify(`Pago de ${money(amount)} registrado. Ahora elige quién la atendió y guarda el cierre.`);
+    } catch (e) {
+      notify(e.message || 'No se pudo guardar el pago', 'err');
+    } finally {
+      _paying.delete(id); rerender();
+    }
+  }
+
+  function payInstallment(encodedId) {
+    const id = decodeURIComponent(encodedId);
+    const cita = (allData.citas || []).find(x => String(x.id) === id);
+    const due = cita && global.PanelPackages?.dueInstallmentForAppointment?.(cita);
+    if (!due) return;
+    const method = document.getElementById(`pcPayMethod-${attr(id)}`)?.value || 'Efectivo';
+    const r = global.PanelPackages.payInstallment(due.paquete.id, due.pendiente, method);
+    if (!r || !r.ok) { notify((r && r.error) || 'No se pudo registrar el pago', 'err'); return; }
+    notify(`Segundo pago de ${money(due.pendiente)} registrado. El paquete quedó pagado.`);
+    rerender();
+  }
+
   async function setStatus(cita, status) {
     const financial = global.PanelPackages?.getAppointmentFinancialSummary?.(cita);
     if (status === 'Atendida' && financial?.kind === 'package-session-due') {
@@ -334,6 +410,9 @@
       .pc-legend::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--pc)}
       .pc-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:.8rem}
       .pc-row.done{opacity:.78}
+      .pc-pkg{display:block;font-size:.74rem;font-weight:700;color:#047857;margin-top:3px}.pc-pkg.due{color:#b45309}
+      .pc-wa{background:#25D366;color:#fff;border:none;text-decoration:none}
+      .pc-pay{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:5px}.pc-pay select{padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--s2);color:var(--text);font-size:.78rem}
       .pc-hour{font-family:var(--font-m)}
       .pc-who{display:grid;gap:2px;min-width:0}
       .pc-who span{color:var(--muted);font-size:.72rem}
@@ -353,7 +432,7 @@
     document.head.appendChild(style);
   }
 
-  global.PanelProfessionalClose = Object.freeze({
+  global.PanelProfessionalClose = Object.freeze({ payPackageSession, payInstallment,
     renderSection, renderHoursSection, acceptHours, summary, choose, setDate, save,
     reload: () => { _error = ''; return load(true); },
     colorFor, professionals

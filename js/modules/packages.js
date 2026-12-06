@@ -246,6 +246,7 @@ function renderPaquetes() {
       </div>
       <div style="margin:10px 0 4px;background:var(--s2);border-radius:99px;height:8px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${barC};border-radius:99px;transition:width .5s"></div></div>
       ${cuotasHtml}
+      ${_packageHistoryHtml(p, pagoPorSesion)}
       ${alerta}
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
         <span class="btn btn-ghost btn-sm" style="pointer-events:none;opacity:.7">📅 Se reserva al agendar · se usa al atender</span>
@@ -472,6 +473,74 @@ function releaseReservedSessionForAppointment(cita) {
   return {ok:true, paquete:found};
 }
 
+// Historial de un paquete: cada sesión con su fecha, quién la atendió y,
+// si es pago por sesión, si esa sesión ya se pagó.
+function _packageHistoryHtml(p, pagoPorSesion) {
+  const citas = (typeof allData !== 'undefined' && Array.isArray(allData?.citas)) ? allData.citas : [];
+  const rows = [
+    ...(p.consumoCitas || []).map(item => ({...item, realizada:true})),
+    ...(p.reservasCitas || []).filter(r => !(p.consumoCitas || []).some(c => String(c.id) === String(r.id))).map(item => ({...item, realizada:false}))
+  ].map(item => ({...item, cita:citas.find(c => String(c.id) === String(item.id))}))
+    .sort((a, b) => Number(a.sesion || 0) - Number(b.sesion || 0));
+  const previas = Number(p.sesionesIniciales || 0);
+  if (!rows.length && !previas) return '';
+  const lines = rows.map(r => {
+    const c = r.cita;
+    const fecha = c ? `${fmtDate(normDate(c.fecha))} ${c.hora || ''}` : 'Cita no encontrada';
+    const pro = c ? (c.profesional || 'Sin profesional') : '—';
+    let pago = '';
+    if (pagoPorSesion && c) {
+      const kind = getAppointmentFinancialSummary(c).kind;
+      pago = kind === 'package-session-due' ? ' · <span style="color:#b45309;font-weight:700">sin pagar</span>' : ' · <span style="color:#059669;font-weight:700">pagada</span>';
+    }
+    const estado = r.realizada ? 'realizada' : (c && String(c.estado) === 'Cancelada' ? 'cancelada' : 'agendada');
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed var(--border)"><strong>Sesión ${esc(r.sesion || '—')} de ${esc(p.sesiones || 0)}</strong><span>${esc(fecha)} · ${esc(estado)} · ${esc(pro)}${pago}</span></div>`;
+  }).join('');
+  const prev = previas ? `<div style="padding:4px 0;color:var(--muted)">${previas} sesión${previas === 1 ? '' : 'es'} usada${previas === 1 ? '' : 's'} antes de registrar el paquete en el panel</div>` : '';
+  const counts = getPackageSessionCounts(p);
+  return `<details style="margin-top:8px;font-size:.78rem"><summary style="cursor:pointer;font-weight:700;color:var(--primary-h)">Historial de sesiones · le quedan ${counts.available + counts.reserved} de ${counts.total}</summary><div style="padding-top:6px">${prev}${lines}</div></details>`;
+}
+
+// Cuota pendiente que toca cobrar en esta cita (p. ej. el segundo 50% antes
+// de la sesión de la mitad). Devuelve null si no hay nada que cobrar hoy.
+function dueInstallmentForAppointment(cita) {
+  const paquetes = _getPkAsignados();
+  const found = paquetes.map(p => ({p, record:(p.consumoCitas || []).find(item => String(item.id) === String(cita?.id)) || (p.reservasCitas || []).find(item => String(item.id) === String(cita?.id))}))
+    .find(item => item.record) || (cita?.packageId ? {p:paquetes.find(p => String(p.id) === String(cita.packageId))} : null);
+  if (!found?.p || found.p.modalidadPago === 'PAGO_POR_SESION') return null;
+  const p = found.p;
+  const sesion = Number(found.record?.sesion || Math.min(Number(p.sesiones || 0), Number(p.consumidas || 0) + 1));
+  const cuota = (p.cuotas || []).find(c => c.estado !== 'PAGADA' && Number(c.cobrarAntesSesion || 0) > 0);
+  if (!cuota) return null;
+  const pendiente = Math.max(0, Number(cuota.valor || 0) - Number(cuota.pagado || 0));
+  if (!pendiente) return null;
+  return { paquete:p, cuota, pendiente, sesion, toca: sesion >= Number(cuota.cobrarAntesSesion), sesionCobro:Number(cuota.cobrarAntesSesion) };
+}
+
+// Registra el pago de una cuota sin ventanas emergentes (desde Hoy).
+function payInstallment(packageId, amount, method) {
+  const paquetes = _getPkAsignados();
+  const p = paquetes.find(x => String(x.id) === String(packageId));
+  if (!p) return {ok:false, error:'Paquete no encontrado'};
+  const total = Number(p.valorTotal ?? parsePrecio(p.precio || 0));
+  const saldo = Math.max(0, total - Number(p.abonado || 0));
+  const abono = Math.round(Number(amount || 0));
+  if (!abono || abono <= 0 || abono > saldo) return {ok:false, error:'El valor no coincide con el saldo del paquete'};
+  p.valorTotal = total;
+  p.abonado = Number(p.abonado || 0) + abono;
+  let porAplicar = abono;
+  p.cuotas = (p.cuotas || []).map(cuota => {
+    if (porAplicar <= 0 || cuota.estado === 'PAGADA') return cuota;
+    const aplica = Math.min(Math.max(0, Number(cuota.valor || 0) - Number(cuota.pagado || 0)), porAplicar);
+    porAplicar -= aplica;
+    const pagado = Number(cuota.pagado || 0) + aplica;
+    return {...cuota, pagado, estado: pagado >= Number(cuota.valor || 0) ? 'PAGADA' : 'PENDIENTE', fechaPago: today(), medioPago: method || ''};
+  });
+  _savePkAsignados(paquetes);
+  if (document.getElementById('pkLista')) renderPaquetes();
+  return {ok:true, saldo: Math.max(0, total - p.abonado)};
+}
+
 function consumeSessionForAppointment(cita) {
   if (!cita?.id) return {ok:false};
   const paquetes = _getPkAsignados();
@@ -531,6 +600,8 @@ function getAppointmentPackageBadge(cita) {
 
   global.PanelPackages = Object.freeze({
     _getPkAsignados,
+    dueInstallmentForAppointment,
+    payInstallment,
     _getPkPlantillas,
     _savePkAsignados,
     _savePkPlantillas,
