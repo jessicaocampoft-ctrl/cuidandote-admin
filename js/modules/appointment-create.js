@@ -123,16 +123,24 @@ function refreshPackageLinkForPatient() {
       <span>${esc(p.nombre || 'Paquete')}${pago} · ${reservadas} reservada${reservadas === 1 ? '' : 's'} · Clic para usar este paquete</span>
     </button>`;
   }).join('');
+  if (paquetes.length) choices.innerHTML += `<button type="button" class="package-link-option" data-package-id="" onclick="PanelAppointmentCreate.selectPackageForAppointment('')" style="text-align:left;padding:8px 12px;border:1px dashed var(--border);border-radius:10px;background:transparent;color:var(--muted);font:600 .78rem var(--font-b);cursor:pointer">No usar paquete en esta cita</button>`;
   wrap.style.display = paquetes.length ? 'block' : 'none';
   const help = document.getElementById('ncPackageHelp');
   if (help) help.textContent = paquetes.length ? 'Elige el paquete que deseas usar para esta cita.' : '';
+  // Si el paciente tiene un solo paquete con sesiones disponibles, se vincula
+  // solo; se puede quitar con "No usar paquete en esta cita".
+  const usable = paquetes.filter(p => {
+    const conteo = global.PanelPackages?.getPackageSessionCounts?.(p) || {};
+    return Number(conteo.available ?? (Number(p.sesiones || 0) - Number(p.consumidas || 0))) > 0;
+  });
+  if (usable.length === 1) selectPackageForAppointment(usable[0].id);
 }
 
 function applySelectedPackage() {
   const id = document.getElementById('ncPackageLink')?.value;
   const help = document.getElementById('ncPackageHelp');
   const paquete = id ? global.PanelPackages?.getPackageById?.(id) : null;
-  if (!paquete) { if (help) help.textContent = 'Elige el paquete que deseas usar para esta cita.'; return; }
+  if (!paquete) { if (help) help.textContent = id === '' && document.querySelector('#ncPackageChoices .package-link-option') ? 'Esta cita no usará paquete.' : 'Elige el paquete que deseas usar para esta cita.'; return; }
   const conteo = global.PanelPackages?.getPackageSessionCounts?.(paquete) || {};
   const restantes = Math.max(0, Number(conteo.available ?? (Number(paquete.sesiones || 0) - Number(paquete.consumidas || 0))));
   if (paquete.modalidadPago === 'PAGO_POR_SESION' && Number(paquete.valorPorSesion || 0) > 0) {
