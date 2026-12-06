@@ -111,6 +111,7 @@ function refreshPackageLinkForPatient() {
   const choices = document.getElementById('ncPackageChoices');
   if (!wrap || !link || !choices) return;
   const paciente = {nombre:(document.getElementById('ncName')?.value || '').trim(), telefono:(document.getElementById('ncPhone')?.value || '').trim()};
+  global.PanelPatientOrigin?.prefillForPatient?.('nc');
   const paquetes = global.PanelPackages?.getActivePackagesForPatient?.(paciente) || [];
   link.value = '';
   choices.innerHTML = paquetes.map(p => {
@@ -294,6 +295,17 @@ async function _assignProfessional(citaId, proId, problems) {
   }
 }
 
+// Guarda el origen del paciente en la cita recién creada (por defecto Institucional).
+async function _saveOrigin(citaId, origen, problems) {
+  if (!citaId || !global.PanelPatientOrigin) return;
+  try {
+    const r = await global.PanelPatientOrigin.save(citaId, origen);
+    if (!r || !r.ok) problems.push('La cita se creó pero no se guardó el origen: ' + ((r && r.error) || 'corrígelo desde Editar'));
+  } catch (_) {
+    problems.push('La cita se creó pero no se guardó el origen: corrígelo desde Editar');
+  }
+}
+
 async function submitAdminBookingMulti() {
   if (_submittingBooking) return;
 
@@ -409,6 +421,7 @@ async function submitAdminBookingMulti() {
   let creadas = 0, errores = 0;
   const erroresDetalle = [];
   const avisosProfesional = [];
+  const origen = global.PanelPatientOrigin?.read?.('nc') || { origen: 'Institucional', detalle: '', nota: '' };
   let paqueteNuevo = null;
   if (newPackage) {
     try {
@@ -427,6 +440,7 @@ async function submitAdminBookingMulti() {
       creadas++;
       _addOptimisticAppointment(data, d);
       await _assignProfessional(d.id, data.profesionalId, avisosProfesional);
+      await _saveOrigin(d.id, origen, avisosProfesional);
       const creada = (allData.citas || []).find(c => String(c.id) === String(d.id));
       if (data.packageId && creada) global.PanelPackages?.reserveSessionForAppointment?.(creada);
     } catch(e) {
@@ -444,6 +458,7 @@ async function submitAdminBookingMulti() {
         creadas++;
         _addOptimisticAppointment(data2, d2);
         await _assignProfessional(d2.id, data2.profesionalId, avisosProfesional);
+        await _saveOrigin(d2.id, origen, avisosProfesional);
       } catch(e) {
         errores++;
         erroresDetalle.push(e && e.message ? e.message : 'Error de conexión con el servidor.');
@@ -827,6 +842,7 @@ function clearNuevaCita() {
   document.getElementById('ncMod').value='Presencial';
   const atendidoPor = document.getElementById('ncAtendidoPor');
   if (atendidoPor) atendidoPor.value = '';
+  global.PanelPatientOrigin?.reset?.('nc');
   const newPk = document.getElementById('ncNewPackage');
   if (newPk) { newPk.checked = false; ['ncNpValor','ncNpAbono'].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; delete el.dataset.touched; } }); const s = document.getElementById('ncNpSesiones'); if (s) s.value = '5'; const ab = document.getElementById('ncNpAbierto'); if (ab) ab.checked = false; toggleNewPackage(); }
   _cobrarDesplazamiento = true;

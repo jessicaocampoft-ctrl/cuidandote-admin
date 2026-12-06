@@ -2946,7 +2946,7 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
           </div>
           <div class="field">
             <label>Teléfono</label>
-            <input type="tel" id="ncPhone" placeholder="+57 300 000 0000">
+            <input type="tel" id="ncPhone" placeholder="+57 300 000 0000" onchange="PanelPatientOrigin?.prefillForPatient?.('nc')">
           </div>
           <div class="field">
             <label>Email</label>
@@ -3018,13 +3018,12 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
             <div id="ncSesionesInfo" style="display:none;margin-top:5px;padding:6px 10px;background:rgba(27,191,176,.06);border-radius:6px;font-size:.78rem;color:var(--muted)"></div>
           </div>
           <div class="field">
-            <label>Canal de origen</label>
-            <select id="nuevaCitaCanal" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.88rem;padding:9px 11px;outline:none">
-              <option value="Directo">Directo (marca, redes, recomendación)</option>
-              <option value="Gimnasio">Gimnasio (Pass de Rendimiento)</option>
-              <option value="Corporativo">Corporativo (convenio empresa)</option>
-              <option value="Referido">Referido (código REF)</option>
-            </select>
+            <label>Origen del paciente</label>
+            <input type="hidden" id="nuevaCitaCanal" value="Directo">
+            <select id="ncOrigen" onchange="PanelPatientOrigin.markManual('nc'); PanelPatientOrigin.updateDetail('nc', '')" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.88rem;padding:9px 11px;outline:none"></select>
+            <div id="ncOrigenDetalleWrap" style="margin-top:6px"><select id="ncOrigenDetalle" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.88rem;padding:9px 11px;outline:none"></select></div>
+            <input type="text" id="ncOrigenNota" maxlength="160" placeholder="Nota (opcional): quién lo refirió, jornada, empresa…" style="margin-top:6px;width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.88rem;padding:9px 11px;outline:none">
+            <small id="ncOrigenHint" style="display:block;margin-top:4px;color:var(--muted)"></small>
           </div>
           <div class="field">
             <label>Modalidad *</label>
@@ -6552,6 +6551,13 @@ Acción: enviar mensaje de reenganche a los 14 pacientes que solo vinieron una v
         <select id="editAtendidoPor" onfocus="PanelProfessionals?.refreshControls?.()" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none">
           <option value="">Sin asignar</option>
         </select>
+      </div>
+      <div style="grid-column:1/-1">
+        <label style="font-size:.78rem;color:var(--muted);display:block;margin-bottom:4px">Origen del paciente</label>
+        <select id="editOrigen" onchange="PanelPatientOrigin.markManual('edit'); PanelPatientOrigin.updateDetail('edit', '')" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none"></select>
+        <div id="editOrigenDetalleWrap" style="margin-top:6px"><select id="editOrigenDetalle" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none"></select></div>
+        <input type="text" id="editOrigenNota" maxlength="160" placeholder="Nota (opcional)" style="margin-top:6px;width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none">
+        <small id="editOrigenHint" style="display:block;margin-top:4px;color:var(--muted)"></small>
       </div>
       <div>
         <label style="font-size:.78rem;color:var(--muted);display:block;margin-bottom:4px">Valor</label>
@@ -13397,8 +13403,9 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="js/modules/professional-hours.js?v=20261206-horas-diarias"></script>
   <script src="js/modules/professionals.js?v=20261206-profesional-cita"></script>
   <script src="js/modules/reactivation.js?v=20261206-reactivar"></script>
-  <script src="js/modules/appointment-create.js?v=20261206-paquete-abierto"></script>
-  <script src="js/modules/appointment-edit.js?v=20261206-profesional-cita"></script>
+  <script src="js/modules/patient-origin.js?v=20261206-origen2"></script>
+  <script src="js/modules/appointment-create.js?v=20261206-origen"></script>
+  <script src="js/modules/appointment-edit.js?v=20261206-origen2"></script>
 <script src="js/modules/team.js?v=20261206-profesional-cita"></script>
   <script src="js/modules/database.js?v=20261103-resilient-booking"></script>
   <script src="js/modules/referrals.js"></script>

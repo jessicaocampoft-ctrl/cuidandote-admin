@@ -231,6 +231,7 @@ function verDetalle(id) {
         ${row('Fecha', esc(fmtDate(c.fecha) + ' · ' + c.hora))} ${row('Modalidad', esc(c.modalidad))}
         ${row('Valor', esc(c.precio))} ${row('Estado', chipState(c.estado))}
         ${row('Profesional', c.profesional ? esc(c.profesional) : (global.PanelAppointmentProvider?.get?.(c) ? esc(global.PanelAppointmentProvider.get(c)) : '<span style="color:#d97706">Sin asignar</span>'))}
+        ${row('Origen', global.PanelPatientOrigin?.detailHtml ? global.PanelPatientOrigin.detailHtml(c) : esc(c.origen || '—'))}
         ${c.direccion ? row('Dirección', esc(c.direccion)) : ''}
         ${c.notas ? row('Notas del paciente', esc(c.notas), true) : ''}
         ${row('ID cita', esc(c.id))}
@@ -397,6 +398,7 @@ function editarCita(id) {
     document.getElementById('editPrecio').value = c.precio || '';
     document.getElementById('editNotas').value  = c.notas  || '';
     global.PanelProfessionals?.fillSelect?.(document.getElementById('editAtendidoPor'), c.profesionalId || '', 'Sin asignar');
+    global.PanelPatientOrigin?.fill?.('edit', { origen: c.origen || '', detalle: c.origenDetalle || '', nota: c.origenNota || '', hint: c.origen ? '' : 'Esta cita no tenía origen registrado; queda Institucional si no lo cambias.' });
 
     // Servicio — buscar por texto (opciones con y sin optgroup)
     const ss = document.getElementById('editServicio');
@@ -484,6 +486,8 @@ async function guardarEdicion() {
   const atendidoPor = document.getElementById('editAtendidoPor').value;
   if (!fecha) { toast('Selecciona una fecha', 'err'); return; }
   if (!validateNoMidnight(hora, 'guardar la cita')) return;
+  const origenNuevo = global.PanelPatientOrigin?.read?.('edit') || null;
+  const origenChanged = Boolean(origenNuevo) && (origenNuevo.origen !== (anterior?.origen || '') || origenNuevo.detalle !== (anterior?.origenDetalle || '') || origenNuevo.nota !== (anterior?.origenNota || ''));
   const proChanged = Boolean(atendidoPor) && String(atendidoPor) !== String(anterior?.profesionalId || '');
   const proError = atendidoPor ? global.PanelProfessionals?.validate?.(atendidoPor, servicio) : '';
   if (proError) { alert(proError); return; }
@@ -495,6 +499,10 @@ async function guardarEdicion() {
     if (proChanged) {
       const r = await global.PanelProfessionals?.assign?.(id, atendidoPor, 'Edición de cita');
       if (!r || !r.ok) toast('La cita se guardó, pero no la profesional: ' + ((r && r.error) || 'intenta de nuevo'), 'warn');
+    }
+    if (origenChanged) {
+      const r = await global.PanelPatientOrigin.save(id, origenNuevo);
+      if (!r || !r.ok) toast('La cita se guardó, pero no el origen: ' + ((r && r.error) || 'intenta de nuevo'), 'warn');
     }
     if (anterior) logChange('Cita editada', `${anterior.nombre} · ${anterior.fecha} ${anterior.hora} → ${fecha} ${hora} · ${servicio}`);
     // Reflejar la confirmación inmediatamente. La recarga completa queda en
