@@ -280,7 +280,7 @@
     const p = f.packageRecord;
     const counts = global.PanelPackages?.getPackageSessionCounts?.(p) || {};
     const left = Math.max(0, Number(counts.available ?? 0));
-    const tail = ` · le quedan ${left} sin agendar`;
+    const tail = p.abierto ? '' : ` · le quedan ${left} sin agendar`;
     if (f.kind === 'package-session-due') {
       const amount = Math.round(Number(f.appointmentBalance ?? f.price ?? 0));
       const busy = _paying.has(String(c.id));

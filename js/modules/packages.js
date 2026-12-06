@@ -76,6 +76,24 @@ function _savePkPlantillas(a) { kvSet('pk_plantillas', JSON.stringify(a)); }
 // Una reserva bloquea un cupo al agendar, pero solo se vuelve consumida cuando
 // la cita se marca atendida. Las reservas antiguas que ya fueron consumidas se
 // ignoran para mantener compatibilidad con los paquetes existentes.
+// Paquete sin número fijo de sesiones: se cuenta "sesión 1, 2, 3…" sin total
+// y queda abierto hasta que administración lo cierra.
+const OPEN_PACKAGE_LIMIT = 200;
+function _sessionOf(p, n) { return p?.abierto ? `sesión ${n}` : `sesión ${n} de ${p?.sesiones || 0}`; }
+function closeOpenPackage(id) {
+  const paquetes = _getPkAsignados();
+  const p = paquetes.find(x => String(x.id) === String(id));
+  if (!p || !p.abierto) return;
+  const c = getPackageSessionCounts(p);
+  if (!confirm(`¿Cerrar el paquete de ${p.paciente}? Quedará con ${c.used + c.reserved} sesiones y no se vincularán más citas.`)) return;
+  p.sesiones = c.used + c.reserved;
+  p.abierto = false;
+  p.cerrado = today();
+  _savePkAsignados(paquetes);
+  renderPaquetes();
+  toast('Paquete cerrado');
+}
+
 function getPackageSessionCounts(p) {
   const consumos = Array.isArray(p?.consumoCitas) ? p.consumoCitas : [];
   const reservas = Array.isArray(p?.reservasCitas) ? p.reservasCitas : [];
@@ -240,7 +258,7 @@ function renderPaquetes() {
           <div style="font-size:.8rem;color:var(--muted)">${p.nombre||'—'} · Comprado: ${fmtDate(p.fechaCompra)} · Vence: ${p.vencimiento?fmtDate(p.vencimiento):'—'}</div>
         </div>
         <div style="text-align:right">
-          <div style="font-family:var(--font-m);font-size:.82rem;color:var(--primary)">Sesiones: ${sessionCounts.available} disponibles · ${sessionCounts.reserved} reservadas · ${sessionCounts.used} usadas</div>
+          <div style="font-family:var(--font-m);font-size:.82rem;color:var(--primary)">${p.abierto ? `Sin número fijo · ${sessionCounts.reserved} agendadas · ${sessionCounts.used} realizadas` : `Sesiones: ${sessionCounts.available} disponibles · ${sessionCounts.reserved} reservadas · ${sessionCounts.used} usadas`}</div>
           ${pagoPorSesion ? `<div style="font-size:.75rem;color:#0f766e;margin-top:4px">Pago por sesión: <strong>${fmtPeso(p.valorPorSesion || 0)}</strong> · sin saldo global</div>` : valorPaquete > 0 ? `<div style="font-size:.75rem;color:${pagoColor};margin-top:4px">Pagado: <strong>${fmtPeso(abonado)}</strong> · Debe: <strong>${fmtPeso(saldo)}</strong></div>` : ''}
         </div>
       </div>
@@ -250,6 +268,7 @@ function renderPaquetes() {
       ${alerta}
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
         <span class="btn btn-ghost btn-sm" style="pointer-events:none;opacity:.7">📅 Se reserva al agendar · se usa al atender</span>
+        ${p.abierto ? `<button class="btn btn-ghost btn-sm" onclick="PanelPackages.closeOpenPackage('${esc(p.id)}')">Cerrar paquete (terminó el tratamiento)</button>` : ''}
         ${!pagoPorSesion && valorPaquete > 0 && saldo > 0 ? `<button class="btn btn-teal btn-sm" onclick="PanelPackages.registrarAbonoPaquete(${i})">💳 Registrar cuota o abono</button>` : ''}
         <details style="font-size:.78rem;color:var(--muted)"><summary style="cursor:pointer;padding:7px 4px">Corrección administrativa</summary><div style="display:flex;gap:6px;padding-top:7px"><button class="btn btn-ghost btn-sm" onclick="ajustarSesiones(${i})">Ajustar sesiones</button><button class="btn btn-ghost btn-sm" onclick="borrarPaqueteAsignado(${i})">Eliminar</button></div></details>
       </div>
@@ -347,12 +366,12 @@ function getAppointmentFinancialSummary(cita) {
     const specialPrice = Number(packageRecord.valorPorSesion || price || 0);
     const sessionPaid = paid || (specialPrice > 0 && paidAmount >= specialPrice);
     return sessionPaid
-      ? {kind:'package-session-paid', label:`Paquete pago por sesión · sesión ${session} de ${packageRecord.sesiones || 0} pagada`, price:specialPrice, packageRecord}
-      : {kind:'package-session-due', label:`Paquete pago por sesión · sesión ${session} de ${packageRecord.sesiones || 0} · cobrar hoy ${_formatMoney(specialPrice)}`, price:specialPrice, packageRecord, appointmentBalance:Math.max(0, specialPrice - paidAmount), paidAmount};
+      ? {kind:'package-session-paid', label:`Paquete pago por sesión · ${_sessionOf(packageRecord, session)} pagada`, price:specialPrice, packageRecord}
+      : {kind:'package-session-due', label:`Paquete pago por sesión · ${_sessionOf(packageRecord, session)} · cobrar hoy ${_formatMoney(specialPrice)}`, price:specialPrice, packageRecord, appointmentBalance:Math.max(0, specialPrice - paidAmount), paidAmount};
   }
   if (packageRecord && packageBalance <= 0) {
     const session = used?.record?.sesion || Math.min(Number(packageRecord.sesiones || 0), Number(packageRecord.consumidas || 0) + 1);
-    return {kind:'package-covered', label:`Cubierta por ${packageRecord.tipo || 'paquete'} · sesión ${session} de ${packageRecord.sesiones || 0}`, price, packageRecord, packageBalance};
+    return {kind:'package-covered', label:`Cubierta por ${packageRecord.tipo || 'paquete'} · ${_sessionOf(packageRecord, session)}`, price, packageRecord, packageBalance};
   }
   if (packageRecord && packageBalance > 0) return {kind:'package-balance', label:`Saldo de ${packageRecord.tipo || 'paquete'}: ${_formatMoney(packageBalance)}`, price, packageRecord, packageBalance};
   if (paid) return {kind:'paid', label:'Pago confirmado', price, paidAmount: paidAmount || price, appointmentBalance: 0};
@@ -494,11 +513,11 @@ function _packageHistoryHtml(p, pagoPorSesion) {
       pago = kind === 'package-session-due' ? ' · <span style="color:#b45309;font-weight:700">sin pagar</span>' : ' · <span style="color:#059669;font-weight:700">pagada</span>';
     }
     const estado = r.realizada ? 'realizada' : (c && String(c.estado) === 'Cancelada' ? 'cancelada' : 'agendada');
-    return `<div style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed var(--border)"><strong>Sesión ${esc(r.sesion || '—')} de ${esc(p.sesiones || 0)}</strong><span>${esc(fecha)} · ${esc(estado)} · ${esc(pro)}${pago}</span></div>`;
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed var(--border)"><strong>Sesión ${esc(r.sesion || '—')}${p.abierto ? '' : ` de ${esc(p.sesiones || 0)}`}</strong><span>${esc(fecha)} · ${esc(estado)} · ${esc(pro)}${pago}</span></div>`;
   }).join('');
   const prev = previas ? `<div style="padding:4px 0;color:var(--muted)">${previas} sesión${previas === 1 ? '' : 'es'} usada${previas === 1 ? '' : 's'} antes de registrar el paquete en el panel</div>` : '';
   const counts = getPackageSessionCounts(p);
-  return `<details style="margin-top:8px;font-size:.78rem"><summary style="cursor:pointer;font-weight:700;color:var(--primary-h)">Historial de sesiones · le quedan ${counts.available + counts.reserved} de ${counts.total}</summary><div style="padding-top:6px">${prev}${lines}</div></details>`;
+  return `<details style="margin-top:8px;font-size:.78rem"><summary style="cursor:pointer;font-weight:700;color:var(--primary-h)">Historial de sesiones · ${p.abierto ? `${counts.used} realizadas · sin número fijo` : `le quedan ${counts.available + counts.reserved} de ${counts.total}`}</summary><div style="padding-top:6px">${prev}${lines}</div></details>`;
 }
 
 // Cuota pendiente que toca cobrar en esta cita (p. ej. el segundo 50% antes
@@ -595,11 +614,13 @@ function getAppointmentPackageBadge(cita) {
   const cancelada = String(cita?.estado || '') === 'Cancelada';
   const estado = realizada ? 'realizada' : (cancelada ? 'cancelada' : 'próxima');
   const color = realizada ? '#059669' : (cancelada ? '#dc2626' : 'var(--primary)');
-  return `<br><span style="font-size:.72rem;color:${color};font-weight:700">📦 ${esc(p.nombre || 'Paquete')} · Cita ${sesion} de ${total} — ${estado}</span>`;
+  return `<br><span style="font-size:.72rem;color:${color};font-weight:700">📦 ${esc(p.nombre || 'Paquete')} · Cita ${sesion}${p.abierto ? '' : ` de ${total}`} — ${estado}</span>`;
 }
 
   global.PanelPackages = Object.freeze({
     _getPkAsignados,
+    closeOpenPackage,
+    OPEN_PACKAGE_LIMIT,
     dueInstallmentForAppointment,
     payInstallment,
     _getPkPlantillas,

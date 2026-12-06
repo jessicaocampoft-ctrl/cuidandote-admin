@@ -119,7 +119,7 @@ function refreshPackageLinkForPatient() {
     const reservadas = Number(conteo.reserved || 0);
     const pago = p.modalidadPago === 'PAGO_POR_SESION' ? ` · ${fmtPeso(p.valorPorSesion || 0)} por sesión` : '';
     return `<button type="button" class="package-link-option" data-package-id="${esc(p.id)}" onclick="PanelAppointmentCreate.selectPackageForAppointment(this.dataset.packageId)" style="text-align:left;padding:10px 12px;border:1px solid rgba(27,191,176,.42);border-radius:9px;background:#f0faf9;color:var(--ink);cursor:pointer">
-      <strong>📦 Tiene ${restantes} ${restantes === 1 ? 'sesión pendiente' : 'sesiones pendientes'}</strong>
+      <strong>📦 ${p.abierto ? `Paquete sin número fijo · ${Number(conteo.used || 0)} realizadas` : `Tiene ${restantes} ${restantes === 1 ? 'sesión pendiente' : 'sesiones pendientes'}`}</strong>
       <span>${esc(p.nombre || 'Paquete')}${pago} · ${reservadas} reservada${reservadas === 1 ? '' : 's'} · Clic para usar este paquete</span>
     </button>`;
   }).join('');
@@ -140,20 +140,27 @@ function refreshPackageLinkForPatient() {
 // queda como sesión 1. Las siguientes citas del paciente se vinculan solas.
 function _newPackageData() {
   if (!document.getElementById('ncNewPackage')?.checked) return null;
-  const sesiones = parseInt(document.getElementById('ncNpSesiones')?.value || '0', 10);
-  const modo = document.getElementById('ncNpModo')?.value || 'PAGO_POR_SESION';
+  const abierto = !!document.getElementById('ncNpAbierto')?.checked;
+  const sesiones = abierto ? (global.PanelPackages?.OPEN_PACKAGE_LIMIT || 200) : parseInt(document.getElementById('ncNpSesiones')?.value || '0', 10);
+  // Sin número fijo solo tiene sentido pagando cada sesión.
+  const modo = abierto ? 'PAGO_POR_SESION' : (document.getElementById('ncNpModo')?.value || 'PAGO_POR_SESION');
   const valor = parsePrecio(document.getElementById('ncNpValor')?.value || '');
   const abono = modo === 'PAGO_POR_SESION' ? 0 : parsePrecio(document.getElementById('ncNpAbono')?.value || '');
   // Segundo pago a la mitad: antes de la sesión siguiente a la mitad (5 → sesión 3).
   const sesionSegundoPago = Math.min(sesiones, Math.floor(sesiones / 2) + 1);
-  return { sesiones, modo, valor, abono, sesionSegundoPago };
+  return { sesiones, modo, valor, abono, sesionSegundoPago, abierto };
 }
 function updateNewPackage() {
   const d = _newPackageData();
   const help = document.getElementById('ncNpHelp');
   const label = document.getElementById('ncNpValorLabel');
   const abonoWrap = document.getElementById('ncNpAbonoWrap');
-  const porSesion = (document.getElementById('ncNpModo')?.value || 'PAGO_POR_SESION') === 'PAGO_POR_SESION';
+  const abiertoOn = !!document.getElementById('ncNpAbierto')?.checked;
+  const modoSel = document.getElementById('ncNpModo');
+  const sesionesEl = document.getElementById('ncNpSesiones');
+  if (modoSel) { if (abiertoOn) modoSel.value = 'PAGO_POR_SESION'; modoSel.disabled = abiertoOn; }
+  if (sesionesEl) sesionesEl.disabled = abiertoOn;
+  const porSesion = (modoSel?.value || 'PAGO_POR_SESION') === 'PAGO_POR_SESION';
   if (label) label.textContent = porSesion ? 'Valor por sesión *' : 'Valor total del paquete *';
   if (abonoWrap) abonoWrap.style.display = porSesion ? 'none' : 'block';
   if (!d || !help) return;
@@ -164,7 +171,9 @@ function updateNewPackage() {
     if (precio) { precio.value = fmtPeso(d.valor); try { calcDescuento(); } catch (_) {} }
   }
   help.textContent = d.sesiones >= 2 && d.valor > 0
-    ? (porSesion
+    ? (d.abierto
+      ? `Paquete sin número fijo · paga ${fmtPeso(d.valor)} cada sesión · esta cita será la sesión 1. Lo cierras en Paquetes cuando termine el tratamiento.`
+      : porSesion
       ? `Paquete de ${d.sesiones} sesiones · paga ${fmtPeso(d.valor)} cada sesión · esta cita será la sesión 1 de ${d.sesiones}.`
       : d.modo === 'MITAD_Y_MITAD'
         ? `Paquete de ${d.sesiones} sesiones · total ${fmtPeso(d.valor)} · paga ${fmtPeso(d.abono)} hoy y ${fmtPeso(Math.max(0, d.valor - d.abono))} antes de la sesión ${d.sesionSegundoPago}. El panel te lo recuerda ese día.`
@@ -189,9 +198,9 @@ function _createPackageFromBooking(d, name, phone, serv, fecha) {
   const venc = new Date((fecha || today()) + 'T12:00:00'); venc.setDate(venc.getDate() + 90);
   const record = {
     id:'pk_' + Date.now(), paciente:name, telefono:String(phone || '').replace(/\D/g, ''),
-    nombre:`Paquete ${d.sesiones} sesiones · ${serv}`, sesiones:d.sesiones, consumidas:0, sesionesIniciales:0,
+    nombre: d.abierto ? `Paquete sin número fijo · ${serv}` : `Paquete ${d.sesiones} sesiones · ${serv}`, sesiones:d.sesiones, abierto: !!d.abierto, consumidas:0, sesionesIniciales:0,
     consumoCitas:[], reservasCitas:[], precio:'',
-    valorTotal: porSesion ? d.valor * d.sesiones : d.valor, abonado: porSesion ? 0 : Math.min(d.abono, d.valor),
+    valorTotal: d.abierto ? 0 : porSesion ? d.valor * d.sesiones : d.valor, abonado: porSesion ? 0 : Math.min(d.abono, d.valor),
     modalidadPago: porSesion ? 'PAGO_POR_SESION' : 'PAQUETE_COMPLETO', planCuotas: d.modo === 'MITAD_Y_MITAD' ? 'DOS_CUOTAS' : 'UNA_CUOTA',
     cuotas: porSesion ? [] : d.modo === 'MITAD_Y_MITAD'
       ? [
@@ -223,7 +232,7 @@ function applySelectedPackage() {
   if (paquete.modalidadPago === 'PAGO_POR_SESION' && Number(paquete.valorPorSesion || 0) > 0) {
     document.getElementById('ncPrice').value = '$' + Number(paquete.valorPorSesion).toLocaleString('es-CO');
   }
-  if (help) help.textContent = `Vinculada a ${paquete.nombre || 'paquete'} · ${restantes} sesiones disponibles · esta cita queda reservada${paquete.modalidadPago === 'PAGO_POR_SESION' ? ' · pago por sesión' : ''}.`;
+  if (help) help.textContent = `Vinculada a ${paquete.nombre || 'paquete'} · ${paquete.abierto ? 'sin número fijo' : `${restantes} sesiones disponibles`} · esta cita queda reservada${paquete.modalidadPago === 'PAGO_POR_SESION' ? ' · pago por sesión' : ''}.`;
 }
 
 function aplicarPrecioPaquete() {
@@ -444,7 +453,7 @@ async function submitAdminBookingMulti() {
 
   restoreSubmitButton();
   if (paqueteNuevo && creadas === 0) _removePackage(paqueteNuevo.id);
-  else if (paqueteNuevo) setTimeout(() => toast(`📦 Paquete de ${paqueteNuevo.sesiones} sesiones creado para ${name}`, 'ok'), 1200);
+  else if (paqueteNuevo) setTimeout(() => toast(paqueteNuevo.abierto ? `📦 Paquete sin número fijo creado para ${name}` : `📦 Paquete de ${paqueteNuevo.sesiones} sesiones creado para ${name}`, 'ok'), 1200);
   if (avisosProfesional.length) setTimeout(() => toast([...new Set(avisosProfesional)].join(' · '), 'warn'), 2500);
 
   if (errores > 0) {
@@ -819,7 +828,7 @@ function clearNuevaCita() {
   const atendidoPor = document.getElementById('ncAtendidoPor');
   if (atendidoPor) atendidoPor.value = '';
   const newPk = document.getElementById('ncNewPackage');
-  if (newPk) { newPk.checked = false; ['ncNpValor','ncNpAbono'].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; delete el.dataset.touched; } }); const s = document.getElementById('ncNpSesiones'); if (s) s.value = '5'; toggleNewPackage(); }
+  if (newPk) { newPk.checked = false; ['ncNpValor','ncNpAbono'].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; delete el.dataset.touched; } }); const s = document.getElementById('ncNpSesiones'); if (s) s.value = '5'; const ab = document.getElementById('ncNpAbierto'); if (ab) ab.checked = false; toggleNewPackage(); }
   _cobrarDesplazamiento = true;
   const _dWrap = document.getElementById('ncDesplazamientoWrap');
   if (_dWrap) _dWrap.style.display = 'none';
