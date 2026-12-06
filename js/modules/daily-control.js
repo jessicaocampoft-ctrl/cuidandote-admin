@@ -387,11 +387,13 @@ function renderDailyControl() {
       <div><strong>${urgentCount}</strong><span>Operativos / pagos</span></div>
       <div><strong>${followCount}</strong><span>Seguimientos</span></div>
       <div><strong>${overdueFollow}</strong><span>Vencidas</span></div>
-      <div><strong>${data.completedToday}</strong><span>Completadas hoy</span></div>
+      <div><strong>${data.completedToday + (global.PanelProfessionalClose ? global.PanelProfessionalClose.summary().closedToday : 0)}</strong><span>Completadas hoy</span></div>
     </div>
     ${_section('Prioridad operativa', urgentCount, _renderUrgent(data), 'No hay cierres ni pagos urgentes pendientes.', true)}
     ${_section('Seguimientos y reagendamientos', followCount, _renderFollowUps(data), 'No hay seguimientos pendientes.', true)}
     ${_section('Gestión pendiente', managementCount, _renderManagement(data), 'No hay bonos ni acciones comerciales pendientes.', managementCount > 0)}
+    ${global.PanelProfessionalClose ? global.PanelProfessionalClose.renderSection() : ''}
+    ${global.PanelProfessionalClose ? global.PanelProfessionalClose.renderHoursSection() : ''}
     <details class="daily-group daily-tomorrow" open>
       <summary><span>Preparar mañana</span><strong>${data.tomorrow.length} cita${data.tomorrow.length === 1 ? '' : 's'}</strong></summary>
       <div class="daily-group-body">${_renderTomorrow(data)}</div>

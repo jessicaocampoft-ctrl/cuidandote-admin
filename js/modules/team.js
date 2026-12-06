@@ -752,7 +752,8 @@ function renderProfessionalAgenda() {
       <div class="pro-summary-card"><strong>${todayAppointments.length}</strong><span>Citas asignadas hoy</span></div>
       <div class="pro-summary-card"><strong>${attendedToday}</strong><span>Sesiones atendidas hoy</span></div>
       <div class="pro-summary-card"><strong>${pendingAuthorization}</strong><span>Pendientes de autorización</span></div>
-      ${professionalHoursPanel(base)}`;
+      ${professionalHoursPanel(base)}
+      ${global.PanelProfessionalHours ? global.PanelProfessionalHours.renderPortalForm() : ''}`;
   }
   document.getElementById('proAgendaList').innerHTML = list.length ? list.map(c => {
     const badge = c.autorizada ? (c.estado || 'Autorizada') : (c.autorizacion || 'Asignada pendiente de autorización');
