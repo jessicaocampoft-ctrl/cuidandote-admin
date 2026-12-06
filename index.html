@@ -3609,7 +3609,7 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
         <div class="stat-card"><div class="stat-label">Miembros activos</div><div class="stat-val" id="ftActiveMembers">—</div><div class="stat-desc">con plan o cortesía disponible</div></div>
         <div class="stat-card"><div class="stat-label">Cortesías disponibles</div><div class="stat-val" id="ftCourtesyLeft">—</div><div class="stat-desc">clases de bienvenida</div></div>
         <div class="stat-card"><div class="stat-label">Cupos esta semana</div><div class="stat-val" id="ftWeekBooked">—</div><div class="stat-desc">de 80 cupos posibles</div></div>
-        <div class="stat-card"><div class="stat-label">Ingresos recibidos este mes</div><div class="stat-val" id="ftMonthRevenue" style="font-size:1.3rem">—</div><div class="stat-desc">membresías registradas</div></div>
+        <div class="stat-card"><div class="stat-label">Ingresos recibidos este mes</div><div class="stat-val" id="ftMonthRevenue" style="font-size:1.3rem">—</div><div class="stat-desc">pagos recibidos (abonos incluidos)</div></div>
       </div>
 
       <div class="card" style="margin-bottom:20px;border-color:rgba(20,184,166,.3)">
@@ -3624,7 +3624,9 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
           <div class="field"><label>Nombre completo *</label><input id="ftMemberName" type="text" placeholder="Nombre del participante"></div>
           <div class="field"><label>WhatsApp</label><input id="ftMemberPhone" type="tel" placeholder="Ej. 300 000 0000"></div>
           <div class="field"><label>Tipo de ingreso *</label><select id="ftMemberPlan" onchange="PanelFunctionalTraining.updateEnrollmentPreview()"><option value="courtesy">3 clases de cortesía · sin costo</option><option value="plan3">Plan 3X · 3 días/semana · $185.000</option><option value="plan4">Plan 4X · 4 días/semana · $215.000</option><option value="plan5">Plan 5X · 5 días/semana · $240.000</option></select></div>
-          <div class="field"><label>Fecha de pago / inicio</label><input id="ftMemberStart" type="date"></div>
+          <div class="field"><label>Fecha de inicio</label><input id="ftMemberStart" type="date"></div>
+          <div class="field"><label>Pagó al inscribirse <span style="color:var(--muted);font-weight:400">(deja vacío si aún no paga)</span></label><input id="ftMemberPaid" type="number" min="0" step="1000" placeholder="Ej. 185000"></div>
+          <div class="field"><label>Medio de pago</label><select id="ftMemberMethod"><option>Efectivo</option><option>Transferencia</option><option>Nequi</option><option>Daviplata</option><option>Tarjeta</option></select></div>
           <div id="ftEnrollmentPreview" style="padding:10px 12px;background:rgba(20,184,166,.08);border-radius:9px;font-size:.82rem;color:#0f766e;margin:4px 0 14px"></div>
           <button class="btn btn-teal" onclick="guardarMiembroEntrenamiento()">Guardar inscripción</button>
         </div>
@@ -13371,7 +13373,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="admin-copy-tools.js"></script>
   <script src="js/modules/shared-utils.js"></script>
 <script src="js/modules/shared-storage.js"></script>
-<script src="js/modules/functional-training.js?v=20261030-initial"></script>
+<script src="js/modules/functional-training.js?v=20261206-pagos-reales"></script>
 <script src="js/modules/payments.js?v=20260929-payment-custom-plan"></script>
 <script src="js/modules/commercial-sales.js?v=20261117-operational-crm"></script>
 <script src="js/modules/business-intelligence.js?v=20261118-intelligence-v1"></script>
@@ -13382,6 +13384,7 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="js/modules/professional-close.js?v=20261206-quien-atendio"></script>
   <script src="js/modules/professional-hours.js?v=20261206-horas-diarias"></script>
   <script src="js/modules/professionals.js?v=20261206-profesional-cita"></script>
+  <script src="js/modules/reactivation.js?v=20261206-reactivar"></script>
   <script src="js/modules/appointment-create.js?v=20261206-profesional-cita"></script>
   <script src="js/modules/appointment-edit.js?v=20261206-profesional-cita"></script>
 <script src="js/modules/team.js?v=20261206-profesional-cita"></script>
@@ -13408,7 +13411,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/modules/commercial-incentives.js?v=20261118-michelle-commercial-commissions"></script>
 <script src="js/modules/patient-search.js"></script>
 <script src="js/modules/patient-records.js"></script>
-<script src="js/modules/admin-profile-accessibility.js?v=20261026-cancelled-omit"></script>
+<script src="js/modules/admin-profile-accessibility.js?v=20261206-reactivar"></script>
 <script src="js/modules/emergency-manual.js"></script>
 <script src="js/modules/survey-measurement.js"></script>
 <script src="public-schedule-admin.js?v=20260910-2"></script>

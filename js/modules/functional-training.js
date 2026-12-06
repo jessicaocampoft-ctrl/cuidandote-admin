@@ -45,6 +45,11 @@
       members: Array.isArray(parsed.members) ? parsed.members : [],
       bookings: Array.isArray(parsed.bookings) ? parsed.bookings : [],
       payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+      // Cobros: lo que cada persona debe por inscripción o renovación. Los
+      // pagos son solo el dinero realmente recibido (pueden ser abonos).
+      charges: Array.isArray(parsed.charges) ? parsed.charges : [],
+      coach: String(parsed.coach || 'Natalia Rodríguez'),
+      coachPct: Number(parsed.coachPct == null ? 50 : parsed.coachPct),
       updatedAt: String(parsed.updatedAt || '')
     };
   }
@@ -53,7 +58,7 @@
     const timestamp = Date.parse(state.updatedAt || '') || 0;
     // Para datos antiguos sin sello de tiempo, conservar la versión que
     // contenga más registros antes que reemplazarla por una respuesta vacía.
-    const records = state.members.length * 1000 + state.bookings.length * 10 + state.payments.length;
+    const records = state.members.length * 1000 + state.bookings.length * 10 + state.payments.length + state.charges.length;
     return timestamp ? timestamp + records / 1000000 : records;
   }
 
@@ -81,6 +86,28 @@
   }
 
   function planFor(member) { return PLANS[member.plan] || PLANS.courtesy; }
+  const METHODS = ['Efectivo', 'Transferencia', 'Nequi', 'Daviplata', 'Tarjeta'];
+  // Saldo pendiente. Los pagos anteriores a este cambio se registraban al
+  // inscribir sin un cobro aparte: se toman como cobrados y pagados.
+  function balanceFor(member, data) {
+    const charged = data.charges.filter(c => c.memberId === member.id).reduce((s, c) => s + Number(c.amount || 0), 0);
+    const paidLinked = data.payments.filter(p => p.memberId === member.id && p.chargeId).reduce((s, p) => s + Number(p.amount || 0), 0);
+    return Math.max(0, charged - paidLinked);
+  }
+  function openCharge(member, data) {
+    return data.charges.filter(c => c.memberId === member.id).sort((a, b) => String(a.date).localeCompare(String(b.date))).find(c => {
+      const paid = data.payments.filter(p => p.chargeId === c.id).reduce((s, p) => s + Number(p.amount || 0), 0);
+      return paid < Number(c.amount || 0);
+    }) || null;
+  }
+  function addCharge(data, member, plan, date, concept) {
+    const charge = { id:uid('ftc'), memberId:member.id, date, amount:plan.price, concept };
+    data.charges.push(charge);
+    return charge;
+  }
+  function addPayment(data, member, charge, amount, method, date) {
+    data.payments.push({ id:uid('ftp'), memberId:member.id, chargeId:charge ? charge.id : '', date, amount, method, concept:`${charge ? charge.concept : 'Pago'} · ${method}`, registeredBy:(global.currentAdminUser && global.currentAdminUser.nombre) || '', createdAt:new Date().toISOString() });
+  }
   function isActiveBooking(booking) { return booking.status !== 'cancelled'; }
   function remainingCourtesy(member, data) {
     return Math.max(0, 3 - data.bookings.filter(b => b.memberId === member.id && isActiveBooking(b)).length);
@@ -126,13 +153,19 @@
     const plan = PLANS[planId];
     const member = { id:uid('ftm'), name, phone, plan:planId, startedAt:start, renewsAt:plan.price ? dateKey(addDays(start, 30)) : '', active:true, createdAt:new Date().toISOString() };
     data.members.push(member);
-    if (plan.price) data.payments.push({ id:uid('ftp'), memberId:member.id, date:start, amount:plan.price, concept:`${plan.name} · inscripción` });
+    let paidNow = 0;
+    if (plan.price) {
+      const charge = addCharge(data, member, plan, start, `${plan.name} · inscripción`);
+      paidNow = Math.min(plan.price, Math.max(0, Number(byId('ftMemberPaid')?.value || 0)));
+      if (paidNow > 0) addPayment(data, member, charge, paidNow, byId('ftMemberMethod')?.value || 'Efectivo', start);
+    }
     write(data);
+    if (byId('ftMemberPaid')) byId('ftMemberPaid').value = '';
     ['ftMemberName','ftMemberPhone'].forEach(id => { if (byId(id)) byId(id).value = ''; });
     if (byId('ftMemberPlan')) byId('ftMemberPlan').value = 'courtesy';
     if (byId('ftMemberStart')) byId('ftMemberStart').value = todayKey();
     render();
-    notify(plan.price ? `${plan.name} registrada y pago incluido` : 'Cortesía de 3 clases registrada');
+    notify(!plan.price ? 'Cortesía de 3 clases registrada' : paidNow >= plan.price ? `${plan.name} registrada y pagada` : `${plan.name} registrada · queda debiendo ${peso(plan.price - paidNow)}`);
   }
 
   function reserveClass() {
@@ -177,8 +210,38 @@
     member.startedAt = start;
     member.renewsAt = dateKey(addDays(start, 30));
     member.active = true;
-    data.payments.push({ id:uid('ftp'), memberId:member.id, date:start, amount:plan.price, concept:`${plan.name} · renovación` });
-    write(data); render(); notify(`Renovación de ${member.name} registrada`);
+    addCharge(data, member, plan, start, `${plan.name} · renovación`);
+    write(data); render(); notify(`Renovación de ${member.name} registrada. Registra el pago cuando lo recibas.`);
+  }
+
+  function registerPayment(id) {
+    const data = read();
+    const member = data.members.find(m => m.id === id);
+    if (!member) return;
+    const charge = openCharge(member, data);
+    if (!charge) { notify(`${member.name} no tiene saldo pendiente`); return; }
+    const amount = Math.round(Number(byId(`ftPay-${id}`)?.value || 0));
+    const method = byId(`ftPayMethod-${id}`)?.value || 'Efectivo';
+    const due = balanceFor(member, data);
+    if (!(amount > 0)) { notify('Escribe el valor recibido', 'err'); return; }
+    if (amount > due) { notify(`El valor supera lo que debe (${peso(due)})`, 'err'); return; }
+    addPayment(data, member, charge, amount, method, todayKey());
+    write(data); render();
+    notify(amount >= due ? `Pago de ${member.name} completo` : `Abono registrado · queda ${peso(due - amount)}`);
+  }
+
+  // Reparto del funcional: porcentaje de lo pagado por los participantes en
+  // el mes para la entrenadora responsable; el resto es para Jessica.
+  function getMonthlyShare(month) {
+    const data = read();
+    const key = month || todayKey().slice(0, 7);
+    const payments = data.payments.filter(p => String(p.date || '').startsWith(key)).map(p => {
+      const member = data.members.find(m => m.id === p.memberId);
+      return { fecha:p.date, participante:member ? member.name : 'Participante', concepto:p.concept || '', valor:Number(p.amount || 0) };
+    });
+    const total = payments.reduce((s, p) => s + p.valor, 0);
+    const coach = Math.round(total * data.coachPct / 100);
+    return { mes:key, entrenadora:data.coach, porcentaje:data.coachPct, recibido:total, parteEntrenadora:coach, parteJessica:total - coach, pagos:payments };
   }
 
   function toggleMember(id) {
@@ -239,7 +302,7 @@
     const memberList = byId('ftMembersList');
     if (memberList) memberList.innerHTML = data.members.length ? [...data.members].sort((a,b) => a.name.localeCompare(b.name)).map(m => {
       const plan = planFor(m); const courtesy = m.plan === 'courtesy'; const remaining = courtesy ? remainingCourtesy(m, data) : null; const current = membershipCurrent(m); const disabled = m.active === false;
-      return `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;opacity:${disabled ? '.55' : '1'}"><div style="width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:rgba(20,184,166,.14);color:var(--primary);font-weight:800">${esc(m.name.slice(0,1).toUpperCase())}</div><div style="flex:1;min-width:180px"><strong>${esc(m.name)}</strong><div style="font-size:.78rem;color:var(--muted)">${plan.name}${courtesy ? ` · ${remaining} clases disponibles` : ` · ${plan.days} días/semana · vence ${shortDate(m.renewsAt)}`}</div></div><div style="font-size:.78rem;color:${current ? '#059669' : '#d97706'};font-weight:700">${disabled ? 'Inactivo' : current ? 'Activo' : 'Por renovar'}</div>${!courtesy ? `<button class="btn btn-teal btn-sm" onclick="PanelFunctionalTraining.renew('${m.id}')">Renovar ${peso(plan.price)}</button>` : ''}<button class="btn btn-ghost btn-sm" onclick="PanelFunctionalTraining.toggleMember('${m.id}')">${disabled ? 'Activar' : 'Pausar'}</button></div>`;
+      return `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;opacity:${disabled ? '.55' : '1'}"><div style="width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:rgba(20,184,166,.14);color:var(--primary);font-weight:800">${esc(m.name.slice(0,1).toUpperCase())}</div><div style="flex:1;min-width:180px"><strong>${esc(m.name)}</strong><div style="font-size:.78rem;color:var(--muted)">${plan.name}${courtesy ? ` · ${remaining} clases disponibles` : ` · ${plan.days} días/semana · vence ${shortDate(m.renewsAt)}`}</div></div><div style="font-size:.78rem;color:${current ? '#059669' : '#d97706'};font-weight:700">${disabled ? 'Inactivo' : current ? 'Activo' : 'Por renovar'}</div>${!courtesy ? `<button class="btn btn-ghost btn-sm" onclick="PanelFunctionalTraining.renew('${m.id}')">Renovar ${peso(plan.price)}</button>` : ''}<button class="btn btn-ghost btn-sm" onclick="PanelFunctionalTraining.toggleMember('${m.id}')">${disabled ? 'Activar' : 'Pausar'}</button>${(() => { const due = courtesy ? 0 : balanceFor(m, data); return due > 0 ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex-basis:100%;padding-left:48px"><span style="font-size:.78rem;font-weight:700;color:#d97706">Debe ${peso(due)}</span><input id="ftPay-${m.id}" type="number" min="0" step="1000" value="${due}" style="width:110px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--s2);color:var(--text)" aria-label="Valor recibido"><select id="ftPayMethod-${m.id}" style="padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--s2);color:var(--text)" aria-label="Medio de pago">${METHODS.map(x => `<option>${x}</option>`).join('')}</select><button class="btn btn-teal btn-sm" onclick="PanelFunctionalTraining.registerPayment('${m.id}')">Registrar pago</button></div>` : ''; })()}</div>`;
     }).join('') : '<div class="empty" style="padding:20px 0"><p>Aún no hay personas inscritas.</p></div>';
   }
 
@@ -272,11 +335,12 @@
       else finance.prepend(card);
     }
     const summary = getFinanceSummary();
-    card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><div class="card-title" style="margin-bottom:3px">🏋️ Entrenamiento funcional</div><div style="font-size:.8rem;color:var(--muted)">Ingreso separado de las citas individuales; se registra al inscribir o renovar una membresía.</div></div><button class="btn btn-ghost btn-sm" type="button" onclick="showView('entrenamiento')">Administrar entrenamiento</button></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:14px"><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">Recibido este mes</div><strong style="display:block;margin-top:4px;color:var(--primary);font-size:1.15rem">${peso(summary.collected)}</strong></div><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">Recurrente activo</div><strong style="display:block;margin-top:4px;font-size:1.15rem">${peso(summary.activeMrr)}/mes</strong></div><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">Participantes activos</div><strong style="display:block;margin-top:4px;font-size:1.15rem">${summary.members}</strong></div></div>`;
+    const share = getMonthlyShare();
+    card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><div class="card-title" style="margin-bottom:3px">🏋️ Entrenamiento funcional</div><div style="font-size:.8rem;color:var(--muted)">Ingreso separado de las citas individuales; cuenta solo el dinero recibido en el mes.</div></div><button class="btn btn-ghost btn-sm" type="button" onclick="showView('entrenamiento')">Administrar entrenamiento</button></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:14px"><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">Recibido este mes</div><strong style="display:block;margin-top:4px;color:var(--primary);font-size:1.15rem">${peso(summary.collected)}</strong></div><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">Recurrente activo</div><strong style="display:block;margin-top:4px;font-size:1.15rem">${peso(summary.activeMrr)}/mes</strong></div><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">Participantes activos</div><strong style="display:block;margin-top:4px;font-size:1.15rem">${summary.members}</strong></div><div style="padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--s2)"><div style="font-size:.75rem;color:var(--muted)">${esc(share.entrenadora)} (${share.porcentaje}%) · Jessica</div><strong style="display:block;margin-top:4px;font-size:1.15rem">${peso(share.parteEntrenadora)} · ${peso(share.parteJessica)}</strong></div></div>`;
   }
 
   global.renderEntrenamientoFuncional = render;
   global.guardarMiembroEntrenamiento = saveMember;
   global.reservarClaseEntrenamiento = reserveClass;
-  global.PanelFunctionalTraining = Object.freeze({ render, focusNewMember, updateEnrollmentPreview, setSlot, changeBooking, renew, toggleMember, getFinanceSummary, getMonthlyRevenue, renderFinanceCard });
+  global.PanelFunctionalTraining = Object.freeze({ render, focusNewMember, updateEnrollmentPreview, setSlot, changeBooking, renew, registerPayment, toggleMember, getFinanceSummary, getMonthlyRevenue, getMonthlyShare, renderFinanceCard });
 })(typeof window !== 'undefined' ? window : globalThis);

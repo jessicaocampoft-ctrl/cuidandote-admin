@@ -394,6 +394,8 @@ function renderDailyControl() {
     ${_section('Gestión pendiente', managementCount, _renderManagement(data), 'No hay bonos ni acciones comerciales pendientes.', managementCount > 0)}
     ${global.PanelProfessionalClose ? global.PanelProfessionalClose.renderSection() : ''}
     ${global.PanelProfessionalClose ? global.PanelProfessionalClose.renderHoursSection() : ''}
+    ${global.PanelReactivation ? global.PanelReactivation.renderUnassignedSection() : ''}
+    ${global.PanelReactivation ? global.PanelReactivation.renderSection() : ''}
     <details class="daily-group daily-tomorrow" open>
       <summary><span>Preparar mañana</span><strong>${data.tomorrow.length} cita${data.tomorrow.length === 1 ? '' : 's'}</strong></summary>
       <div class="daily-group-body">${_renderTomorrow(data)}</div>

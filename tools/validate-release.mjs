@@ -74,7 +74,7 @@ if (!html.includes('waitlist.js?v=20261010-pending-scheduling') || !waitlist.inc
 if (!dailyControl.includes("showView('espera')")) fail('falta el acceso rápido a pendientes por agendar');
 if (!functionalTraining.includes('CAPACITY = 4') || !functionalTraining.includes("'05:00'")) fail('falta la capacidad u horario del entrenamiento funcional');
 if (!functionalTraining.includes('plan3') || !functionalTraining.includes('185000') || !functionalTraining.includes('215000') || !functionalTraining.includes('240000')) fail('faltan los planes de entrenamiento funcional');
-if (!html.includes('vEntrenamiento') || !html.includes('functional-training.js?v=20261030-initial')) fail('falta el módulo de entrenamiento funcional en el panel');
+if (!html.includes('vEntrenamiento') || !html.includes('functional-training.js?v=20261206-pagos-reales')) fail('falta el módulo de entrenamiento funcional en el panel');
 if (!adminProfile.includes('sidebar-management.js?v=20261118-commercial-commissions')) fail('el menú de comisiones puede conservar una versión anterior en caché');
 if (!fs.readFileSync(`${root}/js/modules/sidebar-management.js`, 'utf8').includes("id:'commercial', label:'Comercial', items:['sb-comercial','sb-comisiones'")) fail('Comisiones no está agrupado dentro de Comercial');
 if (!fs.readFileSync(`${root}/js/modules/commissions-hub.js`, 'utf8').includes("['referidos', 'Referidos']")) fail('falta la pestaña de Referidos dentro de Comisiones');
