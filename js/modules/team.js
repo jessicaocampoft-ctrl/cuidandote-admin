@@ -39,7 +39,11 @@ async function loadTeamData() {
       };
       (allData.citas || []).forEach(c => {
         const a = assignmentFor(c.id);
-        c.profesionalId = a.ProfesionalID || '';
+        // CitaEquipo es la misma fuente que adminData: si aún no llegó la
+        // asignación, conserva la que trajo la agenda.
+        c.profesionalId = a.ProfesionalID || c.profesionalId || '';
+        const pro = (teamData.profesionales || []).find(p => String(p.id || p.ID) === String(c.profesionalId));
+        if (pro) c.profesional = pro.nombre || pro.Nombre || c.profesional || '';
         c.estadoAutorizacion = a.EstadoAutorizacion || '';
         c.tarifaProfesional = a.Tarifa || '';
       });
@@ -635,7 +639,11 @@ async function saveAssignPro(options = {}) {
     if (index >= 0) teamData.asignaciones[index] = { ...teamData.asignaciones[index], ...assignment };
     else teamData.asignaciones = [...(teamData.asignaciones || []), assignment];
     const cita = teamAppointmentById(citaId);
-    if (cita) cita.profesionalId = profesionalId;
+    if (cita) {
+      cita.profesionalId = profesionalId;
+      const pro = global.PanelProfessionals?.byId?.(profesionalId);
+      if (pro) cita.profesional = pro.nombre;
+    }
     renderEquipo();
     renderAgenda(true);
     if (closeOnSuccess) closeModal('modalAsignarPro');

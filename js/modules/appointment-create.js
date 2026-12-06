@@ -100,7 +100,8 @@ function _addOptimisticAppointment(data, result) {
     estado: 'Confirmada',
     pago: '',
     packageId: data.packageId || '',
-    atendidoPor: data.atendidoPor || ''
+    profesionalId: data.profesionalId || '',
+    profesional: (global.PanelProfessionals?.byId?.(data.profesionalId) || {}).nombre || ''
   });
 }
 
@@ -187,6 +188,18 @@ async function createAdminBooking(data) {
   return result;
 }
 
+// Guarda la profesional responsable de la cita recién creada. Si falla, la
+// cita queda creada como "Sin asignar" y se avisa para asignarla después.
+async function _assignProfessional(citaId, proId, problems) {
+  if (!citaId || !proId) return;
+  try {
+    const r = await global.PanelProfessionals?.assign?.(citaId, proId, 'Nueva cita');
+    if (!r || !r.ok) problems.push('La cita se creó pero quedó sin profesional: ' + ((r && r.error) || 'asígnala desde Editar'));
+  } catch (_) {
+    problems.push('La cita se creó pero quedó sin profesional: asígnala desde Editar');
+  }
+}
+
 async function submitAdminBookingMulti() {
   if (_submittingBooking) return;
 
@@ -194,6 +207,10 @@ async function submitAdminBookingMulti() {
   const serv = document.getElementById('ncService').value;
   const mod  = document.getElementById('ncMod').value;
   if (!name || !serv) { toast('Completa los campos obligatorios (*)','err'); return; }
+  const proId = document.getElementById('ncAtendidoPor')?.value || '';
+  if (!proId) { toast('Elige la profesional responsable de la cita', 'err'); document.getElementById('ncAtendidoPor')?.focus(); return; }
+  const proError = global.PanelProfessionals?.validate?.(proId, serv);
+  if (proError) { alert(proError); return; }
 
   // Reunir fechas según modo
   let fechas = [];
@@ -257,7 +274,7 @@ async function submitAdminBookingMulti() {
     notaAdmin: _buildAdminNote(),
     canal:     document.getElementById('nuevaCitaCanal').value || 'Directo',
     packageId: isCourtesy ? '' : (document.getElementById('ncPackageLink')?.value || ''),
-    atendidoPor: document.getElementById('ncAtendidoPor')?.value || '',
+    profesionalId: proId,
     ...gimnasioData
   };
 
@@ -285,12 +302,13 @@ async function submitAdminBookingMulti() {
       notes:     document.getElementById('ncNotes').value.trim(),
       notaAdmin: [isCourtesy ? '[CORTESÍA]' : '', '[PAREJA DE ' + name + ']'].filter(Boolean).join(' '),
       canal:     document.getElementById('nuevaCitaCanal').value || 'Directo',
-      atendidoPor: document.getElementById('ncAtendidoPor')?.value || '',
+      profesionalId: proId,
     };
   }
 
   let creadas = 0, errores = 0;
   const erroresDetalle = [];
+  const avisosProfesional = [];
   for (let i = 0; i < fechas.length; i++) {
     document.getElementById('ncSubmitLabel').textContent = `Creando ${i+1}/${fechas.length}...`;
     const data = { ...baseData, date: fechas[i].date, time: fechas[i].time };
@@ -298,7 +316,7 @@ async function submitAdminBookingMulti() {
       const d = await createAdminBooking(data);
       creadas++;
       _addOptimisticAppointment(data, d);
-      if (data.atendidoPor) global.PanelAppointmentProvider?.set?.(d.id, data.atendidoPor);
+      await _assignProfessional(d.id, data.profesionalId, avisosProfesional);
       const creada = (allData.citas || []).find(c => String(c.id) === String(d.id));
       if (data.packageId && creada) global.PanelPackages?.reserveSessionForAppointment?.(creada);
     } catch(e) {
@@ -315,7 +333,7 @@ async function submitAdminBookingMulti() {
         const d2 = await createAdminBooking(data2);
         creadas++;
         _addOptimisticAppointment(data2, d2);
-        if (data2.atendidoPor) global.PanelAppointmentProvider?.set?.(d2.id, data2.atendidoPor);
+        await _assignProfessional(d2.id, data2.profesionalId, avisosProfesional);
       } catch(e) {
         errores++;
         erroresDetalle.push(e && e.message ? e.message : 'Error de conexión con el servidor.');
@@ -324,6 +342,7 @@ async function submitAdminBookingMulti() {
   }
 
   restoreSubmitButton();
+  if (avisosProfesional.length) setTimeout(() => toast([...new Set(avisosProfesional)].join(' · '), 'warn'), 2500);
 
   if (errores > 0) {
     const detalle = [...new Set(erroresDetalle.filter(Boolean))].join(' · ') || 'El servidor no explicó el motivo.';

@@ -230,7 +230,7 @@ function verDetalle(id) {
         ${row('Email', esc(c.email||'—'))} ${row('Servicio', esc(c.servicio))}
         ${row('Fecha', esc(fmtDate(c.fecha) + ' · ' + c.hora))} ${row('Modalidad', esc(c.modalidad))}
         ${row('Valor', esc(c.precio))} ${row('Estado', chipState(c.estado))}
-        ${global.PanelAppointmentProvider?.get?.(c) ? row('Atendido por', esc(global.PanelAppointmentProvider.get(c))) : ''}
+        ${row('Profesional', c.profesional ? esc(c.profesional) : (global.PanelAppointmentProvider?.get?.(c) ? esc(global.PanelAppointmentProvider.get(c)) : '<span style="color:#d97706">Sin asignar</span>'))}
         ${c.direccion ? row('Dirección', esc(c.direccion)) : ''}
         ${c.notas ? row('Notas del paciente', esc(c.notas), true) : ''}
         ${row('ID cita', esc(c.id))}
@@ -396,7 +396,7 @@ function editarCita(id) {
     document.getElementById('editFecha').value  = normDate(c.fecha);
     document.getElementById('editPrecio').value = c.precio || '';
     document.getElementById('editNotas').value  = c.notas  || '';
-    document.getElementById('editAtendidoPor').value = global.PanelAppointmentProvider?.get?.(c) || '';
+    global.PanelProfessionals?.fillSelect?.(document.getElementById('editAtendidoPor'), c.profesionalId || '', 'Sin asignar');
 
     // Servicio — buscar por texto (opciones con y sin optgroup)
     const ss = document.getElementById('editServicio');
@@ -484,16 +484,22 @@ async function guardarEdicion() {
   const atendidoPor = document.getElementById('editAtendidoPor').value;
   if (!fecha) { toast('Selecciona una fecha', 'err'); return; }
   if (!validateNoMidnight(hora, 'guardar la cita')) return;
+  const proChanged = Boolean(atendidoPor) && String(atendidoPor) !== String(anterior?.profesionalId || '');
+  const proError = atendidoPor ? global.PanelProfessionals?.validate?.(atendidoPor, servicio) : '';
+  if (proError) { alert(proError); return; }
   const btn = document.getElementById('editSaveBtn');
   btn.textContent = 'Guardando...'; btn.disabled = true;
   try {
     const data = encodeURIComponent(JSON.stringify({id, servicio, modalidad, fecha, hora, precio, notas}));
     await saveEditWithRetry(`${APPS_SCRIPT_URL}?action=editBooking&token=${encodeURIComponent(TOKEN)}&data=${data}`);
-    global.PanelAppointmentProvider?.set?.(id, atendidoPor);
+    if (proChanged) {
+      const r = await global.PanelProfessionals?.assign?.(id, atendidoPor, 'Edición de cita');
+      if (!r || !r.ok) toast('La cita se guardó, pero no la profesional: ' + ((r && r.error) || 'intenta de nuevo'), 'warn');
+    }
     if (anterior) logChange('Cita editada', `${anterior.nombre} · ${anterior.fecha} ${anterior.hora} → ${fecha} ${hora} · ${servicio}`);
     // Reflejar la confirmación inmediatamente. La recarga completa queda en
     // segundo plano para no mantener el modal bloqueado por Sheets/Calendar.
-    if (anterior) Object.assign(anterior, {servicio, modalidad, fecha, hora, precio, notas, atendidoPor});
+    if (anterior) Object.assign(anterior, {servicio, modalidad, fecha, hora, precio, notas});
     closeModal('modalEditar');
     renderAgenda();
     renderCitasResumen();

@@ -2767,6 +2767,9 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
           <option value="Readaptación Funcional">Rehabilitación y readaptación funcional</option>
           <option value="__planes__">Solo planes</option>
         </select>
+        <select id="fPro" onchange="renderAgenda()" title="Filtrar por profesional">
+          <option value="">Todas las profesionales</option>
+        </select>
         <input type="date" id="fDesde" onchange="renderAgenda()" title="Desde">
         <input type="date" id="fHasta" onchange="renderAgenda()" title="Hasta">
         <button class="btn btn-teal btn-sm" onclick="filtrarHoy()">Hoy</button>
@@ -3031,11 +3034,9 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
             </div>
           </div>
           <div class="field">
-            <label>Atendido por <span style="color:var(--muted);font-weight:400">(opcional)</span></label>
-            <select id="ncAtendidoPor">
-              <option value="">Sin asignar todavía</option>
-              <option value="Jessica">Jessica</option>
-              <option value="Natalia">Natalia</option>
+            <label>Profesional responsable *</label>
+            <select id="ncAtendidoPor" onfocus="PanelProfessionals?.refreshControls?.()">
+              <option value="">— Elige profesional —</option>
             </select>
           </div>
           <div class="field">
@@ -6533,11 +6534,9 @@ Acción: enviar mensaje de reenganche a los 14 pacientes que solo vinieron una v
         <input type="time" id="editHora" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none">
       </div>
       <div>
-        <label style="font-size:.78rem;color:var(--muted);display:block;margin-bottom:4px">Atendido por <span style="font-weight:400">(opcional)</span></label>
-        <select id="editAtendidoPor" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none">
-          <option value="">Sin asignar todavía</option>
-          <option value="Jessica">Jessica</option>
-          <option value="Natalia">Natalia</option>
+        <label style="font-size:.78rem;color:var(--muted);display:block;margin-bottom:4px">Profesional responsable</label>
+        <select id="editAtendidoPor" onfocus="PanelProfessionals?.refreshControls?.()" style="width:100%;background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.9rem;padding:10px 12px;outline:none">
+          <option value="">Sin asignar</option>
         </select>
       </div>
       <div>
@@ -13378,13 +13377,14 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/modules/business-intelligence.js?v=20261118-intelligence-v1"></script>
 <script src="js/modules/social-agent.js?v=20261118-social-agent-prep"></script>
   <script src="js/modules/passport.js"></script>
-  <script src="js/modules/agenda.js?v=20261103-resilient-booking"></script>
+  <script src="js/modules/agenda.js?v=20261206-profesional-cita"></script>
   <script src="js/modules/appointment-provider.js?v=20261101-provider-optional"></script>
   <script src="js/modules/professional-close.js?v=20261206-quien-atendio"></script>
   <script src="js/modules/professional-hours.js?v=20261206-horas-diarias"></script>
-  <script src="js/modules/appointment-create.js?v=20261107-package-reservations"></script>
-  <script src="js/modules/appointment-edit.js?v=20261101-provider-optional"></script>
-<script src="js/modules/team.js?v=20261206-horas-diarias"></script>
+  <script src="js/modules/professionals.js?v=20261206-profesional-cita"></script>
+  <script src="js/modules/appointment-create.js?v=20261206-profesional-cita"></script>
+  <script src="js/modules/appointment-edit.js?v=20261206-profesional-cita"></script>
+<script src="js/modules/team.js?v=20261206-profesional-cita"></script>
   <script src="js/modules/database.js?v=20261103-resilient-booking"></script>
   <script src="js/modules/referrals.js"></script>
 <script src="js/modules/packages.js?v=20261107-installments-reservations"></script>

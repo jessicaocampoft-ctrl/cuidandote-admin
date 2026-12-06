@@ -46,6 +46,8 @@ function renderAgenda(keepPage = false) {
   const fService = document.getElementById('fService').value;
   const fDesde   = document.getElementById('fDesde').value;
   const fHasta   = document.getElementById('fHasta').value;
+  global.PanelProfessionals?.fillAgendaFilter?.();
+  const fPro     = document.getElementById('fPro')?.value || '';
 
   // Persistir filtros en sessionStorage
   sessionStorage.setItem('agendaFilters', JSON.stringify(
@@ -76,9 +78,10 @@ function renderAgenda(keepPage = false) {
   else if (fService)           citas = citas.filter(c => c.servicio === fService);
   if (fDesde)                  citas = citas.filter(c => normDate(c.fecha) >= fDesde);
   if (fHasta)                  citas = citas.filter(c => normDate(c.fecha) <= fHasta);
+  if (fPro && global.PanelProfessionals) citas = global.PanelProfessionals.filterAppointments(citas, fPro);
 
   // Mezclar eventos (solo si no hay filtros de estado/modalidad/servicio)
-  if (!fSt && !fMod && !fService) {
+  if (!fSt && !fMod && !fService && !fPro) {
     let evts = (allData.eventos || []);
     if (search) evts = evts.filter(e => (e.titulo+e.tipo+(e.notas||'')).toLowerCase().includes(search));
     if (fDesde) evts = evts.filter(e => e.fecha >= fDesde);
@@ -151,6 +154,7 @@ function renderAgenda(keepPage = false) {
       <td>
         <strong>${esc(c.nombre)}</strong><br>
         <small style="color:var(--muted)">${esc(c.telefono||'')}</small><br>
+        ${global.PanelProfessionals?.chip?.(c) || ''}<br>
         <button class="btn btn-ghost btn-sm" style="margin-top:3px;font-size:.7rem;padding:2px 7px" onclick="verHistorial('${encodeURIComponent(c.nombre)}')">📋 Historial</button>
       </td>
       <td style="font-size:.82rem">${esc(c.servicio)}${sesionBadge(c)}<br><span class="health-badge ${h.tone}">${esc(h.badge)}</span></td>
