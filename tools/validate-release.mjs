@@ -13,6 +13,7 @@ const files = [
   'js/modules/appointment-create.js',
   'js/modules/appointment-edit.js',
   'js/modules/patient-origin.js',
+  'js/modules/goals-board.js',
   'js/modules/packages.js',
   'js/modules/waitlist.js',
   'js/modules/daily-control.js',
