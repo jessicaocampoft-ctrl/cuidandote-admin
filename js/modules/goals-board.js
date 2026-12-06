@@ -27,7 +27,7 @@
     michTicketPct: 10,
     michTicketCap: 150000,
     michBonusCap: 400000,
-    fixed: { Natalia: 1500000, Miguel: 350000, Michelle: 0 },
+    fixed: { Natalia: 1500000, Miguel: 350000, Michelle: 500000 },
     gift: { deadline: '2026-12-15', goal: 100, base: 100000, extra: 2000 },
     // [mínimo, objetivo, sobresaliente, bono objetivo, bono sobresaliente]
     goals: {
