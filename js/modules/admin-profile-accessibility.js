@@ -8,18 +8,19 @@ function updateProfileCard() {
   const m = now.getMonth() + 1, y = now.getFullYear();
 
   const startW = new Date(now); startW.setDate(now.getDate() - wd + (wd === 0 ? -6 : 1)); startW.setHours(0,0,0,0);
-  const endW   = new Date(startW); endW.setDate(startW.getDate() + 6); endW.setHours(23,59,59,999);
   const startPW = new Date(startW); startPW.setDate(startW.getDate() - 7);
-  const endPW   = new Date(startPW); endPW.setDate(startPW.getDate() + 6); endPW.setHours(23,59,59,999);
+  const endPW   = new Date(startPW); endPW.setDate(startPW.getDate() + (wd === 0 ? 6 : wd - 1)); endPW.setHours(23,59,59,999);
   const prevMDate = new Date(y, now.getMonth() - 1, 1);
   const pm = prevMDate.getMonth() + 1, py = prevMDate.getFullYear();
+  // Solo hasta hoy (incluido): no cuenta las citas futuras ya agendadas.
+  const endToday = new Date(now); endToday.setHours(23,59,59,999);
   const citas = citasReales();
 
   const semana = citas.filter(c => {
     if (!c.hora) return false;
     const [cy,cm,cd] = normDate(c.fecha).split('-');
     const d = new Date(+cy, +cm-1, +cd);
-    return d >= startW && d <= endW;
+    return d >= startW && d <= endToday;
   }).length;
   const semanaPrev = citas.filter(c => {
     const [cy,cm,cd] = normDate(c.fecha).split('-');
@@ -27,8 +28,8 @@ function updateProfileCard() {
     return d >= startPW && d <= endPW;
   }).length;
   const mes = citas.filter(c => {
-    const [cy,cm] = normDate(c.fecha).split('-');
-    return +cm === m && +cy === y;
+    const [cy,cm,cd] = normDate(c.fecha).split('-');
+    return +cm === m && +cy === y && +cd <= todayDay;
   }).length;
   const mesPrev = citas.filter(c => {
     const [cy,cm,cd] = normDate(c.fecha).split('-');

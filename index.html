@@ -2064,12 +2064,12 @@ button:disabled{cursor:not-allowed;opacity:.58}
         <div class="stat-card clickable" onclick="showView('agenda')" title="Ver agenda de la semana">
           <div class="stat-label">Esta semana</div>
           <div class="stat-val" id="stSemana">—</div>
-          <div class="stat-desc">citas esta semana</div>
+          <div class="stat-desc">citas hasta hoy</div>
         </div>
         <div class="stat-card clickable" onclick="showView('agenda')" title="Ver agenda del mes">
           <div class="stat-label">Este mes</div>
           <div class="stat-val" id="stMes">—</div>
-          <div class="stat-desc">citas este mes</div>
+          <div class="stat-desc">citas hasta hoy</div>
         </div>
         <div class="stat-card clickable" onclick="showView('pacientes')" title="Ver base de pacientes">
           <div class="stat-label">Total pacientes</div>
@@ -8805,8 +8805,8 @@ function initDashboard() {
   const citas = citasReales();
 
   const hoy    = citas.filter(c => normDate(c.fecha) === todayStr).length;
-  const semana = citas.filter(c => { if (!c.hora) return false; const [cy,cm,cd]=normDate(c.fecha).split('-'); const d=new Date(+cy,+cm-1,+cd); return d>=startW && d<=endW; }).length;
-  const mes    = citas.filter(c => { const [cy,cm]=normDate(c.fecha).split('-'); return +cm===m && +cy===y; }).length;
+  const semana = citas.filter(c => { if (!c.hora) return false; const [cy,cm,cd]=normDate(c.fecha).split('-'); const d=new Date(+cy,+cm-1,+cd); return d>=startW && d<=endW && normDate(c.fecha)<=todayStr; }).length;
+  const mes    = citas.filter(c => { const [cy,cm]=normDate(c.fecha).split('-'); return +cm===m && +cy===y && normDate(c.fecha)<=todayStr; }).length;
   const pacs   = new Set(citas.map(c => c.telefono || c.email || (c.nombre||'').toLowerCase().trim())).size;
 
   document.getElementById('stHoy').textContent      = hoy;
@@ -13434,7 +13434,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/modules/goals-board.js?v=20261206-metas2"></script>
 <script src="js/modules/patient-search.js"></script>
 <script src="js/modules/patient-records.js"></script>
-<script src="js/modules/admin-profile-accessibility.js?v=20261206-reactivar"></script>
+<script src="js/modules/admin-profile-accessibility.js?v=20261211-hasta-hoy"></script>
 <script src="js/modules/emergency-manual.js"></script>
 <script src="js/modules/survey-measurement.js"></script>
 <script src="public-schedule-admin.js?v=20260910-2"></script>
