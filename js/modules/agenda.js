@@ -453,6 +453,7 @@ async function renderCalendar() {
       html += `<div class="cal-day-cell ${isT?'cal-today':''}" onclick="PanelAgenda.openCalendarSlot('${ds}',${h})" ondragover="PanelAgenda.allowCalendarDrop(event)" ondragleave="PanelAgenda.clearCalendarDrop(event)" ondrop="PanelAgenda.dropCalendarAppointment(event,'${ds}',${h})">`;
 
       // Citas del sistema
+      let citasEnHora = 0;
       allData.citas.forEach(c => {
         if (c.estado === 'Cancelada') return;
         if (c.servicio === 'Registro') return;
@@ -460,6 +461,7 @@ async function renderCalendar() {
         if (!c.hora) return;
         const [ch] = c.hora.split(':').map(Number);
         if (ch !== h) return;
+        citasEnHora++;
         const cls = c.estado==='Confirmada'?'cal-ev-ok':c.estado==='Atendida'?'cal-ev-info':c.estado==='Cancelada'?'cal-ev-err':'cal-ev-warn';
         html += `<div class="cal-ev ${cls}" draggable="${['Cancelada','Atendida'].includes(c.estado) ? 'false' : 'true'}" ondragstart="PanelAgenda.startCalendarDrag(event,'${encodeURIComponent(String(c.id))}')" onclick="event.stopPropagation();verDetalle('${c.id}')" oncontextmenu="PanelAgenda.openCalendarDuplicate(event,'${encodeURIComponent(String(c.id))}')" title="Clic para ver · clic derecho para duplicar">
           <span class="cal-ev-time">${c.hora} · ${c.modalidad==='Domicilio'?'Dom':'Pres'}</span>
@@ -467,6 +469,9 @@ async function renderCalendar() {
           <span class="cal-ev-serv">${c.servicio.replace('Descarga Muscular','D.Musc.').replace('Readaptación','Readap.').replace('Valoración','Val.')}</span>
         </div>`;
       });
+
+      // La cita existente ocupa el espacio: este botón permite agendar otra a la misma hora.
+      if (citasEnHora) html += `<button type="button" class="cal-add-more" onclick="event.stopPropagation();PanelAgenda.openCalendarSlot('${ds}',${h})" title="Agendar otra cita a las ${pad(h)}:00" aria-label="Agendar otra cita a las ${pad(h)}:00">+ Otra cita</button>`;
 
       // Bloqueos
       allData.bloqueos.forEach(b => {

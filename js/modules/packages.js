@@ -5,6 +5,7 @@
 let _packageSyncTimer = null;
 let _packageSyncPending = null;
 let _packageDeletedIds = new Set();
+let _packageSyncInFlight = false;
 
 function _getPkAsignados()  { try { return JSON.parse(kvGet('pk_asignados') ||'[]'); } catch(e){ return []; } }
 
@@ -29,6 +30,7 @@ async function _syncPackagesToDatabase() {
   if (!records) return;
   _packageSyncPending = null;
   _packageDeletedIds.clear();
+  _packageSyncInFlight = true;
   try {
     const response = await global.PanelApi.fetchJsonWithTimeout(APPS_SCRIPT_URL, {
       method: 'POST',
@@ -43,6 +45,8 @@ async function _syncPackagesToDatabase() {
     clearTimeout(_packageSyncTimer);
     _packageSyncTimer = setTimeout(_syncPackagesToDatabase, 5000);
     if (typeof toast === 'function') toast('Paquetes: guardado localmente; reintentando sincronizar con la base', 'err');
+  } finally {
+    _packageSyncInFlight = false;
   }
 }
 
@@ -53,6 +57,8 @@ async function loadPackageMembershipsFromDatabase() {
       {}, 20000
     );
     if (!response?.ok || !Array.isArray(response.records)) return;
+    // Hay cambios propios sin guardar: no se reemplazan por la copia de la base.
+    if (_packageSyncPending || _packageSyncInFlight) return;
     const localRecords = _getPkAsignados();
     const migrated = kvGet('pk_db_migrated_v1') === '1';
     if (response.records.length) {
@@ -264,6 +270,7 @@ function renderPaquetes() {
       </div>
       <div style="margin:10px 0 4px;background:var(--s2);border-radius:99px;height:8px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${barC};border-radius:99px;transition:width .5s"></div></div>
       ${cuotasHtml}
+      ${(p.abonos || []).length ? `<div style="margin-top:6px;font-size:.75rem;color:var(--muted)"><strong>Abonos:</strong> ${p.abonos.map(a => `${esc(fmtDate(a.fecha))} ${fmtPeso(a.valor)}${a.medio ? ` (${esc(a.medio)})` : ''}`).join(' · ')}</div>` : ''}
       ${_packageHistoryHtml(p, pagoPorSesion)}
       ${alerta}
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
@@ -274,6 +281,13 @@ function renderPaquetes() {
       </div>
     </div>`;
   }).join('');
+}
+
+// Historial de abonos del paquete: fecha, valor, medio y quién lo registró.
+function _logAbono(p, valor, medio) {
+  let por = 'Administración';
+  try { por = (currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || por; } catch (_) {}
+  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:today(), valor, medio:medio || '', por});
 }
 
 function usarSesion(idx) {
@@ -296,6 +310,7 @@ function registrarAbonoPaquete(idx) {
   if (!abono || abono <= 0 || abono > saldo) { toast('Ingresa un abono válido que no supere el saldo','err'); return; }
   p.valorTotal = total;
   p.abonado = actual + abono;
+  _logAbono(p, abono, '');
   if (Array.isArray(p.cuotas) && p.cuotas.length) {
     let porAplicar = abono;
     p.cuotas = p.cuotas.map(cuota => {
@@ -547,6 +562,7 @@ function payInstallment(packageId, amount, method) {
   if (!abono || abono <= 0 || abono > saldo) return {ok:false, error:'El valor no coincide con el saldo del paquete'};
   p.valorTotal = total;
   p.abonado = Number(p.abonado || 0) + abono;
+  _logAbono(p, abono, method);
   let porAplicar = abono;
   p.cuotas = (p.cuotas || []).map(cuota => {
     if (porAplicar <= 0 || cuota.estado === 'PAGADA') return cuota;

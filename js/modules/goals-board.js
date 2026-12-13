@@ -135,9 +135,13 @@
     const inMonth = all.filter(c => ym(c.fecha) === month);
     const valid = inMonth.filter(c => !isCancelled(c) && !isNoShow(c) && !isCourtesy(c));
     const cancelled = inMonth.filter(isCancelled);
-    const ventas = valid.reduce((s, c) => s + num(c.precio), 0);
+    const ventasCitas = valid.reduce((s, c) => s + num(c.precio), 0);
+    const adic = global.PanelAdditionalServices?.monthSummary?.(month) || { total: 0, items: [] };
+    // Ventas = citas + servicios adicionales. El ticket se mide solo con las citas.
+    const ventas = ventasCitas + adic.total;
     const withPrice = valid.filter(c => num(c.precio) > 0);
-    const ticket = withPrice.length ? ventas / withPrice.length : 0;
+    const ticket = withPrice.length ? ventasCitas / withPrice.length : 0;
+    const natAdic = global.PanelAdditionalServices?.forProfessionalName?.(month, /natalia/i) || { count: 0, valor: 0 };
     const denom = inMonth.filter(c => !isCourtesy(c)).length;
     const cancelacion = denom ? cancelled.length / denom * 100 : 0;
 
@@ -164,7 +168,7 @@
     const prevTicket = prevValid.length ? prevValid.reduce((s, c) => s + num(c.precio), 0) / prevValid.length : 0;
 
     return {
-      month, citas: valid.length, ventas, ticket, prevTicket, conPrecio: withPrice.length,
+      month, citas: valid.length, ventas, ventasCitas, adicionalesTotal: adic.total, natAdic, ticket, prevTicket, conPrecio: withPrice.length,
       cancelacion, canceladas: cancelled.length, totalCitas: denom,
       nuevos, nuevosPagados, byOrigin,
       natAtenciones: natAtendidas.length, natBienestar: natBienestar.length,
@@ -192,7 +196,7 @@
 
     const values = {
       michelle: { citas: m.citas, ventas: m.ventas, captados: m.byOrigin('Captación directa-Michelle').length, cancelacion: m.cancelacion, ticket: m.ticket },
-      natalia: { atenciones: m.natAtenciones, adicionales: Number(man.natAdicionales) || 0 },
+      natalia: { atenciones: m.natAtenciones, adicionales: m.natAdic.count + (Number(man.natAdicionales) || 0) },
       miguel: { redes: m.byOrigin('Redes-Miguel').length }
     };
     const rows = [];
@@ -228,7 +232,7 @@
       ],
       Natalia: [
         { label: `Referidos que pagaron su 1.ª cita × ${money(fee)}`, count: m.byOrigin('Referido-Natalia').length, amount: m.byOrigin('Referido-Natalia').length * fee },
-        { label: `${c.natAddPct}% de sus servicios adicionales`, detail: `Vendido: ${money(man.natAdicionalesValor)}`, amount: Math.round((Number(man.natAdicionalesValor) || 0) * c.natAddPct / 100) }
+        { label: `${c.natAddPct}% de sus servicios adicionales`, detail: `Vendido: ${money(m.natAdic.valor + (Number(man.natAdicionalesValor) || 0))}${Number(man.natAdicionalesValor) ? ' (incluye lo anotado a mano)' : ''}`, amount: Math.round((m.natAdic.valor + (Number(man.natAdicionalesValor) || 0)) * c.natAddPct / 100) }
       ],
       Miguel: [
         { label: `Pacientes de redes que pagaron su 1.ª cita × ${money(fee)}`, count: values.miguel.redes, amount: values.miguel.redes * fee }
@@ -281,6 +285,12 @@
       const pct = Math.min(100, d.gift.units / d.gift.goal * 100);
       extra += `<div class="gb-row"><div class="gb-row-top"><span>🎁 Bonos navideños (meta ${d.gift.goal} al ${esc(d.gift.deadline.slice(8))} de dic.)</span><strong>${d.gift.units}</strong></div><div class="gb-bar"><div class="gb-fill" style="width:${pct}%;background:${d.gift.units >= d.gift.goal ? '#15803d' : '#eab308'}"></div></div><div class="gb-row-meta"><span>Se registran a mano abajo</span><span>Bono: ${d.gift.amount ? money(d.gift.amount) : '—'}</span></div></div>`;
     }
+    if (p.key === 'michelle') {
+      const conf = get('confirmaciones_citas_v1', {}) || {};
+      let ok = 0, no = 0;
+      citas().forEach(c => { const x = conf[c.id]; if (x && ym(c.fecha) === d.month) { if (x.estado === 'confirmo') ok++; else if (x.estado === 'cancelo') no++; } });
+      extra += `<div class="gb-info"><span>📲 Recordatorios: confirmaron / cancelaron</span><strong>${ok} / ${no}</strong></div>`;
+    }
     if (p.key === 'natalia') {
       extra += `<div class="gb-info"><span>🤝 Referidos que pagaron su 1.ª cita</span><strong>${d.m.byOrigin('Referido-Natalia').length}</strong></div>`;
       extra += `<div class="gb-info"><span>🧘 Atenciones de martes y jueves (bienestar)</span><strong>${d.m.natBienestar}</strong></div>`;
@@ -303,7 +313,7 @@
       : canApprove() ? `<button class="btn btn-teal btn-sm" onclick="PanelGoalsBoard.closeMonth('${d.month}')">Cerrar mes y guardar liquidación</button><span class="gb-muted"> Guarda estos valores como la liquidación aprobada. No crea pagos.</span>` : '<span class="gb-muted">Solo Jessica cierra el mes.</span>';
     return `<div class="gb-section">
       <h3>💵 Liquidación del mes ${d.closedNote || ''}</h3>
-      ${d.gate ? `<div class="gb-ok">Ventas del mes ${money(d.m.ventas)}: supera el mínimo de ${money(d.c.salesGate)}, así que se pagan bonos.</div>` : `<div class="gb-warn">Ventas del mes ${money(d.m.ventas)}, por debajo de ${money(d.c.salesGate)}: <b>los bonos quedan en $0</b>. Las comisiones se pagan igual.</div>`}
+      ${d.gate ? `<div class="gb-ok">Ventas del mes ${money(d.m.ventas)}${d.m.adicionalesTotal ? ` (incluye ${money(d.m.adicionalesTotal)} de servicios adicionales)` : ''}: supera el mínimo de ${money(d.c.salesGate)}, así que se pagan bonos.</div>` : `<div class="gb-warn">Ventas del mes ${money(d.m.ventas)}, por debajo de ${money(d.c.salesGate)}: <b>los bonos quedan en $0</b>. Las comisiones se pagan igual.</div>`}
       <div style="overflow:auto"><table class="gb-table"><thead><tr><th>Persona</th><th>Fijo</th><th>Bonos</th><th>Comisiones</th><th>Funcional</th><th>Total</th></tr></thead><tbody>${d.payout.map(tr).join('')}<tr class="gb-tot"><td>Total</td><td colspan="4"></td><td>${money(total)}</td></tr></tbody></table></div>
       ${d.michBonusRaw > d.c.michBonusCap && d.gate ? `<div class="gb-muted">Los bonos de Michelle suman ${money(d.michBonusRaw)} y se limitan al tope de ${money(d.c.michBonusCap)}.</div>` : ''}
       <details class="gb-details"><summary>Ver detalle de comisiones</summary>${detail}${ft}</details>
@@ -323,11 +333,11 @@
     return `<details class="gb-details"><summary>✍️ Datos que se registran a mano este mes</summary>
       <div class="gb-form">
         ${d.gift ? `<label>Bonos navideños vendidos<input type="number" min="0" id="gbBonosNavidad" value="${Number(man.bonosNavidad) || 0}" ${dis}></label>` : ''}
-        <label>Servicios adicionales de Natalia (cantidad)<input type="number" min="0" id="gbNatAdd" value="${Number(man.natAdicionales) || 0}" ${dis}></label>
-        <label>Valor vendido en adicionales de Natalia<input type="number" min="0" id="gbNatAddValor" value="${Number(man.natAdicionalesValor) || 0}" ${dis}></label>
+        <label>Adicionales de Natalia fuera del panel (cantidad)<input type="number" min="0" id="gbNatAdd" value="${Number(man.natAdicionales) || 0}" ${dis}></label>
+        <label>Valor de esos adicionales<input type="number" min="0" id="gbNatAddValor" value="${Number(man.natAdicionalesValor) || 0}" ${dis}></label>
         ${canApprove() ? `<button class="btn btn-teal btn-sm" onclick="PanelGoalsBoard.saveManual('${d.month}')">Guardar</button>` : ''}
       </div>
-      <div class="gb-muted">Los servicios adicionales se llenarán solos cuando los registremos en cada cita.</div>
+      <div class="gb-muted">Los servicios adicionales registrados en cada cita (detalle de la cita → Servicios adicionales) se suman solos. Aquí solo se anota lo que no quedó en una cita.</div>
     </details>`;
   }
 

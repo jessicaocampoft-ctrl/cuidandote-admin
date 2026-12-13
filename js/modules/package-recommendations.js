@@ -1,0 +1,266 @@
+/* Cuidándote Fisioterapia — paquete recomendado en la atención.
+ *
+ * Quien atiende recomienda el paquete desde el detalle de la cita. En "Hoy"
+ * queda en "Paquetes por cerrar": administración lo crea con esos datos,
+ * registra el abono y agenda. Cada recomendación va en su propia clave de
+ * AdminKV (paquete_rec_<cita>) para que dos personas no se pisen los cambios.
+ */
+(function (global) {
+  'use strict';
+
+  const PREFIX = 'paquete_rec_';
+  const PHONE_KEY = 'michelle_whatsapp_v1';
+  const MODES = { PAGO_POR_SESION: 'Paga cada sesión', MITAD_Y_MITAD: '50% al inicio y 50% a la mitad', PAQUETE_COMPLETO: 'Completo (o con abonos)' };
+  const METHODS = ['Transferencia', 'Efectivo', 'Nequi', 'Daviplata', 'Tarjeta'];
+  const FS = 'background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.84rem;padding:7px 9px;outline:none';
+  let _editPhone = false, _form = '', _busy = false, _lastSync = 0;
+
+  const $ = id => document.getElementById(id);
+  const h = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const money = v => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO');
+  const num = v => Math.max(0, Math.round(Number(parsePrecio(v || 0)) || 0));
+  const notify = (m, t) => { if (typeof toast === 'function') toast(m, t); };
+  const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
+  function actor() { try { return String((currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || 'Administración'); } catch (_) { return 'Administración'; } }
+  function citaById(id) { return (allData.citas || []).find(c => String(c.id) === String(id)) || null; }
+  function pk() { return global.PanelPackages; }
+
+  function get(citaId) { try { const r = JSON.parse(kvGet(PREFIX + citaId) || 'null'); return r && r.citaId ? r : null; } catch (_) { return null; } }
+  function put(rec) { kvSet(PREFIX + rec.citaId, JSON.stringify(rec)); global.PanelStorage?._flushKV?.()?.catch?.(() => null); }
+  function all() {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(PREFIX)) { const r = get(k.slice(PREFIX.length)); if (r) out.push(r); }
+    }
+    return out.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  }
+  function pending() { return all().filter(r => r.estado === 'PENDIENTE'); }
+  function withBalance() {
+    return (pk()?._getPkAsignados?.() || []).filter(p => p.modalidadPago !== 'PAGO_POR_SESION')
+      .map(p => ({ p, total: Number(p.valorTotal ?? parsePrecio(p.precio || 0)) || 0, pagado: Number(p.abonado || 0) }))
+      .map(x => ({ ...x, saldo: Math.max(0, x.total - x.pagado) })).filter(x => x.saldo > 0);
+  }
+  function describe(r) {
+    if (!r.abierto && !r.sesiones && !r.valor) return 'Sesiones, valor y forma de pago por definir';
+    const ses = r.abierto ? 'Sin número fijo de sesiones' : r.sesiones ? `${r.sesiones} sesiones` : 'Sesiones por definir';
+    return `${ses} · ${r.valor ? money(r.valor) + (r.modo === 'PAGO_POR_SESION' ? ' por sesión' : ' en total') : 'valor por definir'} · ${MODES[r.modo] || ''}`;
+  }
+  function modeOptions(sel) { return Object.keys(MODES).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${MODES[k]}</option>`).join(''); }
+
+  // Campos compartidos por "recomendar" (cita) y "crear" (Hoy).
+  function fieldsHtml(prefix, r) {
+    return `<label style="font-size:.74rem;color:var(--muted)">Sesiones<br><input id="${prefix}Ses" type="number" min="2" max="60" value="${r.abierto ? '' : h(r.sesiones || '')}" ${r.abierto ? 'disabled' : ''} style="${FS};width:80px"></label>
+      <label style="font-size:.74rem;color:var(--muted)">Forma de pago<br><select id="${prefix}Modo" ${r.abierto ? 'disabled' : ''} onchange="PanelPackageRecommendations.syncFields('${prefix}')" style="${FS}">${modeOptions(r.modo)}</select></label>
+      <label style="font-size:.74rem;color:var(--muted)"><span id="${prefix}ValLabel">${r.modo === 'PAGO_POR_SESION' ? 'Valor por sesión' : 'Valor total'}</span><br><input id="${prefix}Val" inputmode="numeric" value="${r.valor ? h(money(r.valor)) : ''}" style="${FS};width:120px"></label>
+      <label style="font-size:.78rem;display:flex;gap:5px;align-items:center;flex-basis:100%"><input id="${prefix}Abierto" type="checkbox" ${r.abierto ? 'checked' : ''} onchange="PanelPackageRecommendations.syncFields('${prefix}')"> Sin número fijo de sesiones</label>`;
+  }
+  function syncFields(prefix) {
+    const abierto = $(prefix + 'Abierto').checked, modo = $(prefix + 'Modo');
+    if (abierto) modo.value = 'PAGO_POR_SESION';
+    modo.disabled = abierto; $(prefix + 'Ses').disabled = abierto;
+    $(prefix + 'ValLabel').textContent = modo.value === 'PAGO_POR_SESION' ? 'Valor por sesión' : 'Valor total';
+    const ab = $(prefix + 'AbonoWrap'); if (ab) ab.style.display = modo.value === 'PAGO_POR_SESION' ? 'none' : '';
+  }
+  function readFields(prefix) {
+    const abierto = $(prefix + 'Abierto').checked;
+    return { abierto, sesiones: abierto ? 0 : parseInt($(prefix + 'Ses').value || '0', 10) || 0, modo: abierto ? 'PAGO_POR_SESION' : $(prefix + 'Modo').value, valor: num($(prefix + 'Val').value) };
+  }
+
+  // ---------- aviso a Michelle por WhatsApp ----------
+  function michellePhone() { const d = digits(kvGet(PHONE_KEY)); return /^3\d{9}$/.test(d) ? d : ''; }
+  function michelleText(r) {
+    return `Hola Michelle! 📦 Le recomendé un paquete a *${r.paciente}* (${r.servicio || 'cita'} del ${fmtDate(r.fecha)}).\n${describe(r)}${r.nota ? '\n📝 ' + r.nota : ''}\n\nYa lo tienes en el panel: Hoy → Paquetes por cerrar.`;
+  }
+  // Cambia solo el renglón del número para no perder lo que ya se escribió.
+  function editPhone(citaId) {
+    const keep = ['prSes', 'prModo', 'prVal', 'prNota'].map(k => [k, $(k)?.value]), ab = $('prAbierto')?.checked;
+    _editPhone = true; refreshDetail(citaId);
+    keep.forEach(([k, v]) => { if ($(k)) $(k).value = v; });
+    if ($('prAbierto')) { $('prAbierto').checked = ab; syncFields('pr'); }
+    $('prTel')?.focus();
+  }
+  // Con "voz" abre el chat vacío: la nota de voz se graba en WhatsApp.
+  function notifyMichelle(citaId, how) {
+    const r = get(citaId), tel = michellePhone();
+    if (!r) return;
+    if (!tel) { notify('Falta el WhatsApp de Michelle', 'err'); return; }
+    global.open(`https://wa.me/57${tel}${how === 'voz' ? '' : '?text=' + encodeURIComponent(michelleText(r))}`, '_blank', 'noopener');
+  }
+
+  // ---------- detalle de la cita: recomendar ----------
+  function detailHtml(c) {
+    if (c.estado === 'Cancelada') return '';
+    const r = get(c.id);
+    const box = inner => `<div id="prBox" style="margin-top:10px;padding:10px 12px;background:rgba(27,191,176,.05);border:1px solid rgba(27,191,176,.25);border-radius:8px">${inner}</div>`;
+    const id = h(c.id);
+    if (r && r.estado === 'CREADO') return box(`<b style="font-size:.84rem">📦 Paquete creado</b><div style="font-size:.8rem;margin-top:4px">${h(describe(r))}</div>`);
+    if (_form === 'rec:' + c.id) {
+      const v = r || { sesiones: '', modo: 'MITAD_Y_MITAD', valor: 0, abierto: false };
+      return box(`<b style="font-size:.84rem">📦 Recomendar paquete</b>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">${fieldsHtml('pr', v)}
+        <textarea id="prNota" rows="2" maxlength="300" placeholder="Nota para Michelle (opcional)" style="${FS};flex-basis:100%;resize:vertical">${h(v.nota || '')}</textarea></div>
+        <div style="font-size:.74rem;color:var(--muted);margin-top:6px">Si prefieres contarle por WhatsApp, deja todo vacío: Michelle completa los datos.</div>
+        ${michellePhone() && _editPhone !== true ? `<div style="font-size:.74rem;color:var(--muted);margin-top:6px">WhatsApp de Michelle: ${h(michellePhone())} · <a href="#" onclick="event.preventDefault();PanelPackageRecommendations.editPhone('${id}')">Cambiar número</a></div>` : `<label style="font-size:.74rem;color:var(--muted);display:block;margin-top:6px">WhatsApp de Michelle (se guarda una sola vez)<br><input id="prTel" inputmode="tel" maxlength="16" value="${h(michellePhone())}" placeholder="300 000 0000" style="${FS};width:170px"></label>`}
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm" style="background:#25d366;color:#fff" onclick="PanelPackageRecommendations.saveRecommendation('${id}','texto')">💬 Enviar por WhatsApp</button>
+        <button type="button" class="btn btn-sm" style="background:#25d366;color:#fff" onclick="PanelPackageRecommendations.saveRecommendation('${id}','voz')">🎤 Grabar nota de voz</button>
+        <button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.saveRecommendation('${id}')">Solo al panel</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',false)">Cancelar</button></div>`);
+    }
+    if (r && r.estado === 'PENDIENTE') return box(`<b style="font-size:.84rem">📦 Paquete recomendado · Michelle lo tiene en Hoy</b><div style="font-size:.8rem;margin:4px 0 8px">${h(describe(r))}${r.nota ? '<br>📝 ' + h(r.nota) : ''}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${michellePhone() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.notifyMichelle('${id}','texto')">💬 WhatsApp</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.notifyMichelle('${id}','voz')">🎤 Nota de voz</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',true)">Cambiar</button></div>`);
+    return box(`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:.8rem;color:var(--muted)">${r ? 'El paciente no tomó el paquete recomendado.' : '¿Necesita más sesiones? Michelle se encarga del paquete y los abonos.'}</span><button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',true)">📦 Recomendar paquete</button></div>`);
+  }
+  function refreshDetail(citaId) { const b = $('prBox'), c = citaById(citaId); if (b && c) b.outerHTML = detailHtml(c); }
+  function openRecommend(citaId, on) { _editPhone = false; _form = on ? 'rec:' + citaId : ''; refreshDetail(citaId); }
+  function saveRecommendation(citaId, how) {
+    const c = citaById(citaId); if (!c) return;
+    const f = readFields('pr');
+    if (!f.abierto && f.sesiones === 1) { notify('Un paquete tiene mínimo 2 sesiones', 'err'); return; }
+    if (!how && !f.abierto && !f.sesiones) { notify('Escribe las sesiones, o envíaselo a Michelle por WhatsApp', 'err'); return; }
+    if ($('prTel') && (how || $('prTel').value.trim())) {
+      const tel = digits($('prTel').value);
+      if (!/^3\d{9}$/.test(tel)) { notify('Escribe el celular de Michelle (10 números)', 'err'); return; }
+      kvSet(PHONE_KEY, tel);
+      _editPhone = false;
+    }
+    put({ ...f, citaId: String(c.id), paciente: c.nombre || '', telefono: digits(c.telefono), servicio: c.servicio || '', fecha: normDate(c.fecha), nota: $('prNota').value.trim(), estado: 'PENDIENTE', por: actor(), at: new Date().toISOString() });
+    _form = '';
+    refreshDetail(citaId); refresh();
+    if (how) notifyMichelle(citaId, how);
+    notify('Listo: Michelle lo verá en Hoy, en "Paquetes por cerrar"');
+  }
+
+  // ---------- Hoy: paquetes por cerrar y abonos ----------
+  function futureCitas(r) {
+    const linked = new Set();
+    (pk()?._getPkAsignados?.() || []).forEach(p => [...(p.reservasCitas || []), ...(p.consumoCitas || [])].forEach(x => linked.add(String(x.id))));
+    const name = String(r.paciente || '').trim().toLowerCase();
+    return (allData.citas || []).filter(c => String(c.id) !== String(r.citaId) && normDate(c.fecha) >= today()
+      && !['Cancelada', 'Atendida'].includes(c.estado) && !/valoraci/i.test(c.servicio || '') && !c.packageId && !linked.has(String(c.id))
+      && String(c.nombre || '').trim().toLowerCase() === name && (!r.telefono || !digits(c.telefono) || digits(c.telefono) === r.telefono))
+      .sort((a, b) => (normDate(a.fecha) + a.hora).localeCompare(normDate(b.fecha) + b.hora));
+  }
+  function waUrl(r) {
+    if (String(r.telefono || '').length !== 10) return '';
+    const first = String(r.paciente || '').trim().split(/\s+/)[0];
+    const plan = r.abierto ? 'continuar tu tratamiento por sesiones' : (r.sesiones ? `un paquete de ${r.sesiones} sesiones` : 'un paquete de sesiones');
+    const val = r.valor ? ` El valor es ${money(r.valor)}${r.modo === 'PAGO_POR_SESION' ? ' por sesión' : ''}.` : '';
+    return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Según tu atención, te recomendamos ${plan}.${val} ¿Te ayudo a agendar tus sesiones?`)}`;
+  }
+  function methodSelect(id) { return `<select id="${id}" style="${FS}">${METHODS.map(m => `<option>${m}</option>`).join('')}</select>`; }
+  function recRow(r) {
+    const id = h(r.citaId), wa = waUrl(r);
+    let form = '';
+    if (_form === 'new:' + r.citaId) {
+      const fut = futureCitas(r);
+      form = `<div style="flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px;padding:10px;border:1px solid rgba(27,191,176,.3);border-radius:8px">
+        ${fieldsHtml('pc', r)}
+        <span id="pcAbonoWrap" style="display:${r.modo === 'PAGO_POR_SESION' ? 'none' : ''}"><label style="font-size:.74rem;color:var(--muted)">¿Cuánto abonó hoy? (0 si nada)<br><input id="pcAbono" inputmode="numeric" placeholder="$0" style="${FS};width:130px"></label> ${methodSelect('pcMedio')}</span>
+        ${fut.length ? `<label style="font-size:.78rem;flex-basis:100%"><input id="pcLink" type="checkbox" checked> Contar en el paquete ${fut.length === 1 ? 'la cita que ya tiene agendada' : `las ${fut.length} citas que ya tiene agendadas`}: ${fut.map(c => h(fmtDate(normDate(c.fecha)) + ' ' + c.hora + ' ' + (c.servicio || ''))).join(', ')}</label>` : ''}
+        <button type="button" class="btn btn-primary btn-sm" onclick="PanelPackageRecommendations.createPackage('${id}')">Crear paquete</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openForm('')">Cancelar</button></div>`;
+    }
+    return `<div class="rx-row" style="flex-wrap:wrap"><div class="rx-main"><strong>${h(r.paciente)}</strong><span class="rx-muted">${h(describe(r))}</span>
+      <span class="rx-muted">Recomendado por ${h(r.por)} · cita del ${h(fmtDate(r.fecha))}</span>${r.nota ? `<span style="font-size:.8rem">📝 ${h(r.nota)}</span>` : ''}</div>
+      <div class="rx-actions">${wa ? `<a class="btn btn-sm rx-wa" href="${h(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      <button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('new:${id}')">Aceptó: crear paquete</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.decline('${id}')">No lo tomó</button></div>${form}</div>`;
+  }
+  function balanceRow(x) {
+    const p = x.p, id = h(p.id), c = pk().getPackageSessionCounts(p);
+    const form = _form === 'pay:' + p.id ? `<div style="flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><input id="paValor" inputmode="numeric" placeholder="¿Cuánto recibió?" style="${FS};width:150px">${methodSelect('paMedio')}<button type="button" class="btn btn-primary btn-sm" onclick="PanelPackageRecommendations.savePayment('${id}')">Guardar abono</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openForm('')">Cancelar</button></div>` : '';
+    return `<div class="rx-row" style="flex-wrap:wrap"><div class="rx-main"><strong>${h(p.paciente)}</strong><span class="rx-muted">${h(p.nombre)} · ${c.used} de ${c.total} realizadas · ${c.reserved} agendadas</span>
+      <span style="font-size:.8rem">Pagado ${money(x.pagado)} · <b style="color:#b45309">Debe ${money(x.saldo)}</b></span>${abonosHtml(p)}</div>
+      <div class="rx-actions"><button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('pay:${id}')">Registrar abono</button></div>${form}</div>`;
+  }
+  function abonosHtml(p) {
+    const list = Array.isArray(p.abonos) ? p.abonos : [];
+    return list.length ? `<span class="rx-muted">Abonos: ${list.map(a => `${h(fmtDate(a.fecha))} ${money(a.valor)}${a.medio ? ' (' + h(a.medio) + ')' : ''}`).join(' · ')}</span>` : '';
+  }
+  function renderSection(open) {
+    const recs = pending(), bal = withBalance();
+    return `<details class="daily-group" id="packageRecBox" ${open || recs.length ? 'open' : ''}>
+      <summary><span>📦 Paquetes por cerrar y abonos</span><strong>${recs.length + bal.length}</strong></summary>
+      <div class="daily-group-body">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:.84rem">Recomendados en la atención (${recs.length})</b><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.sync(true)">Actualizar</button></div>
+        ${recs.length ? recs.map(recRow).join('') : '<div class="daily-empty">No hay paquetes por cerrar.</div>'}
+        <b style="font-size:.84rem;display:block;margin-top:14px">Paquetes con saldo (${bal.length})</b>
+        ${bal.length ? bal.map(balanceRow).join('') : '<div class="daily-empty">Ningún paquete tiene saldo pendiente.</div>'}
+      </div></details>`;
+  }
+  function refresh() { const b = $('packageRecBox'); if (b) b.outerHTML = renderSection(b.open); }
+  function openForm(key) { _form = key; refresh(); }
+  function decline(citaId) {
+    const r = get(citaId); if (!r || !confirm(`¿${r.paciente} no tomó el paquete? Sale de la lista.`)) return;
+    put({ ...r, estado: 'NO_TOMO', cerradoPor: actor(), cerradoAt: new Date().toISOString() });
+    refresh();
+  }
+
+  // Trae lo último que guardó la otra persona antes de mostrar o escribir.
+  async function sync(manual) {
+    if (await global.PanelStorage._flushKV() === false) { if (manual) notify('No hay conexión para actualizar', 'err'); return; }
+    await Promise.all([global.PanelStorage.loadAdminKV(), pk().loadPackageMembershipsFromDatabase()]);
+    _lastSync = Date.now();
+    if (manual || !_form) refresh();
+  }
+
+  async function createPackage(citaId) {
+    if (_busy) return;
+    const f = readFields('pc');
+    const abono = f.modo === 'PAGO_POR_SESION' ? 0 : num($('pcAbono').value);
+    const medio = $('pcMedio').value, link = !!$('pcLink')?.checked;
+    if (!f.abierto && f.sesiones < 2) { notify('Escribe cuántas sesiones tiene el paquete (mínimo 2)', 'err'); return; }
+    if (!f.valor) { notify('Escribe el valor', 'err'); return; }
+    if (abono > f.valor) { notify('El abono no puede superar el valor del paquete', 'err'); return; }
+    _busy = true;
+    try {
+      await sync(false);
+      const r = get(citaId);
+      if (!r || r.estado !== 'PENDIENTE') { _form = ''; refresh(); notify('Este paquete ya lo había cerrado otra persona', 'warn'); return; }
+      const sesiones = f.abierto ? pk().OPEN_PACKAGE_LIMIT : f.sesiones;
+      const mitad = f.modo === 'MITAD_Y_MITAD', primera = Math.round(f.valor / 2), cobro = Math.min(sesiones, Math.floor(sesiones / 2) + 1);
+      const paquete = global.PanelAppointmentCreate.createPackageRecord({ sesiones, abierto: f.abierto, modo: f.modo, valor: f.valor, abono: 0, sesionSegundoPago: cobro }, r.paciente, r.telefono, r.servicio && !/valoraci/i.test(r.servicio) ? r.servicio : 'Fisioterapia', today(), rec => {
+        rec.creadoDesde = 'Recomendación'; rec.citaOrigen = r.citaId; rec.recomendadoPor = r.por;
+        if (mitad) rec.cuotas = [
+          { numero: 1, valor: primera, pagado: 0, estado: 'PENDIENTE', concepto: 'Primera cuota', cobrarAntesSesion: 1 },
+          { numero: 2, valor: f.valor - primera, pagado: 0, estado: 'PENDIENTE', concepto: `Segunda cuota · antes de sesión ${cobro}`, cobrarAntesSesion: cobro }
+        ];
+      });
+      if (abono) { const pay = pk().payInstallment(paquete.id, abono, medio); if (!pay.ok) notify(pay.error, 'err'); }
+      let n = 0;
+      if (link) futureCitas(r).forEach(c => { if (pk().reserveSessionForAppointment({ ...c, packageId: paquete.id }).ok) { c.packageId = paquete.id; n++; } });
+      put({ ...r, ...f, estado: 'CREADO', packageId: paquete.id, cerradoPor: actor(), cerradoAt: new Date().toISOString() });
+      _form = ''; refresh();
+      notify(`Paquete de ${r.paciente} creado${n ? ` · ${n} cita${n === 1 ? '' : 's'} vinculada${n === 1 ? '' : 's'}` : ''}`);
+      if (!n && confirm('Paquete creado. ¿Agendar ahora la primera sesión?')) {
+        global.PanelAppointmentCreate.agendarDesdePacienteRec(encodeURIComponent(r.paciente), encodeURIComponent(r.telefono), encodeURIComponent((citaById(r.citaId) || {}).email || ''));
+        global.PanelAppointmentCreate.refreshPackageLinkForPatient();
+      }
+    } catch (e) { notify(e.message || 'No se pudo crear el paquete', 'err'); } finally { _busy = false; }
+  }
+  async function savePayment(id) {
+    if (_busy) return;
+    const valor = num($('paValor').value), medio = $('paMedio').value;
+    if (!valor) { notify('Escribe cuánto recibió', 'err'); return; }
+    _busy = true;
+    try {
+      await sync(false);
+      const r = pk().payInstallment(id, valor, medio);
+      if (!r.ok) { notify(r.error, 'err'); return; }
+      _form = ''; refresh();
+      notify(r.saldo ? `Abono registrado. Debe ${money(r.saldo)}` : 'Abono registrado. El paquete quedó pagado');
+    } finally { _busy = false; }
+  }
+
+  // Con Hoy a la vista, revisa cada 2 minutos (y al volver a la pestaña) si hay recomendaciones nuevas.
+  function autoSync() {
+    const box = $('packageRecBox');
+    if (document.visibilityState !== 'visible' || !box || !box.getClientRects().length || _form || _busy || Date.now() - _lastSync < 110000) return;
+    _lastSync = Date.now();
+    sync(false).catch(() => null);
+  }
+  document.addEventListener('visibilitychange', autoSync);
+  setInterval(autoSync, 30000);
+
+  global.PanelPackageRecommendations = Object.freeze({ get, all, pending, withBalance, detailHtml, openRecommend, saveRecommendation, notifyMichelle, editPhone, syncFields, renderSection, refresh, openForm, decline, sync, autoSync, createPackage, savePayment });
+})(window);

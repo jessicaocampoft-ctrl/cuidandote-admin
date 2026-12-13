@@ -269,9 +269,9 @@
     if (due) {
       const left = Math.max(0, Number((global.PanelPackages?.getPackageSessionCounts?.(due.paquete) || {}).available ?? 0));
       const wa = installmentWhatsApp(c, due);
-      if (!due.toca) return `<span class="pc-pkg">📦 Sesión ${due.sesion} de ${due.paquete.sesiones} · segundo pago de ${money(due.pendiente)} antes de la sesión ${due.sesionCobro}</span>${due.sesion === due.sesionCobro - 1 && wa ? `<span class="pc-pay"><a class="btn btn-sm pc-wa" href="${wa}" target="_blank" rel="noopener">Recordarle por WhatsApp</a></span>` : ''}`;
+      if (!due.toca) return `<span class="pc-pkg">📦 Sesión ${due.sesion} de ${due.paquete.sesiones} · ${cuotaName(due)} pago de ${money(due.pendiente)} antes de la sesión ${due.sesionCobro}</span>${due.sesion === due.sesionCobro - 1 && wa ? `<span class="pc-pay"><a class="btn btn-sm pc-wa" href="${wa}" target="_blank" rel="noopener">Recordarle por WhatsApp</a></span>` : ''}`;
       const busy = _paying.has(String(c.id));
-      return `<span class="pc-pkg due">📦 Sesión ${due.sesion} de ${due.paquete.sesiones} · toca el segundo pago: ${money(due.pendiente)} · le quedan ${left} sin agendar</span>
+      return `<span class="pc-pkg due">📦 Sesión ${due.sesion} de ${due.paquete.sesiones} · toca el ${cuotaName(due)} pago: ${money(due.pendiente)} · le quedan ${left} sin agendar</span>
         <span class="pc-pay"><select id="pcPayMethod-${attr(c.id)}" aria-label="Medio de pago">${METHODS.map(m => `<option>${m}</option>`).join('')}</select>
         <button type="button" class="btn btn-teal btn-sm" ${busy ? 'disabled' : ''} onclick="PanelProfessionalClose.payInstallment('${attr(c.id)}')">${busy ? 'Guardando…' : `Pagó ${money(due.pendiente)}`}</button>${wa ? `<a class="btn btn-sm pc-wa" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</span>`;
     }
@@ -291,12 +291,13 @@
     return `<span class="pc-pkg">📦 ${escHtml(f.label)}${tail}</span>`;
   }
   // Mensaje al paciente para recordarle el segundo pago del paquete.
+  function cuotaName(due) { return Number(due.cuota?.numero) === 1 ? 'primer' : 'segundo'; }
   function installmentWhatsApp(c, due) {
     const tel = String(c.telefono || due.paquete.telefono || '').replace(/\D/g, '').slice(-10);
     if (tel.length < 10) return '';
     const first = String(c.nombre || due.paquete.paciente || '').trim().split(/\s+/)[0];
     const cuando = due.toca ? 'en tu sesión de hoy' : `en tu próxima sesión (la ${due.sesionCobro} de ${due.paquete.sesiones})`;
-    const msg = `Hola ${first}! 😊 Te recordamos que ${cuando} corresponde el segundo pago de tu ${due.paquete.nombre || 'paquete'}: ${money(due.pendiente)}. Puedes pagarlo en la sesión o por transferencia y nos envías el comprobante. ¡Gracias! — Cuidándote Fisioterapia`;
+    const msg = `Hola ${first}! 😊 Te recordamos que ${cuando} corresponde el ${cuotaName(due)} pago de tu ${due.paquete.nombre || 'paquete'}: ${money(due.pendiente)}. Puedes pagarlo en la sesión o por transferencia y nos envías el comprobante. ¡Gracias! — Cuidándote Fisioterapia`;
     return `https://wa.me/57${tel}?text=${encodeURIComponent(msg)}`;
   }
   function money(v) { return '$' + Math.round(Number(v) || 0).toLocaleString('es-CO'); }

@@ -192,7 +192,7 @@ function toggleNewPackage() {
   }
   updateNewPackage();
 }
-function _createPackageFromBooking(d, name, phone, serv, fecha) {
+function _createPackageFromBooking(d, name, phone, serv, fecha, adjust) {
   const pk = global.PanelPackages;
   if (!pk?._getPkAsignados || !pk?._savePkAsignados) throw new Error('El módulo de paquetes no está disponible');
   const porSesion = d.modo === 'PAGO_POR_SESION';
@@ -212,6 +212,7 @@ function _createPackageFromBooking(d, name, phone, serv, fecha) {
     valorPorSesion: porSesion ? d.valor : 0, fechaCompra: today(), vencimiento: venc.toISOString().slice(0, 10),
     creadoDesde:'Nueva cita'
   };
+  if (typeof adjust === 'function') adjust(record);
   const all = pk._getPkAsignados();
   all.push(record);
   pk._savePkAsignados(all);
@@ -907,11 +908,11 @@ function checkTimeConflict() {
   );
 
   if (conflicts.length) {
-    const lista = conflicts.map(c => `<strong>${c.nombre}</strong> (${c.servicio})`).join(', ');
-    warn.style.background = 'rgba(239,68,68,.1)';
-    warn.style.borderColor = 'rgba(239,68,68,.4)';
-    warn.style.color = '#991b1b';
-    warn.innerHTML = `⚠️ Conflicto de horario: ya hay cita a las ${time} — ${lista}`;
+    const lista = conflicts.map(c => `<strong>${esc(c.nombre)}</strong> (${esc(c.servicio)})`).join(', ');
+    warn.style.background = 'rgba(27,191,176,.12)';
+    warn.style.borderColor = 'rgba(27,191,176,.45)';
+    warn.style.color = '#0d7a70';
+    warn.innerHTML = `ℹ️ A las ${time} ya está agendada: ${lista}. Puedes guardar esta cita a la misma hora.`;
     warn.style.display = 'block';
   } else {
     warn.style.display = 'none';
@@ -922,6 +923,7 @@ function openNuevaCitaFromCal(dateStr, hour) {
   showView('nueva');
   document.getElementById('ncDate').value = dateStr;
   document.getElementById('ncTime').value = pad(hour) + ':00';
+  checkTimeConflict();
   // Scroll al inicio del formulario
   const form = document.querySelector('.nc-form');
   if (form) setTimeout(() => form.scrollIntoView({behavior:'smooth', block:'start'}), 80);
@@ -950,6 +952,7 @@ function agendarDesdeSeg(encNombre, encTel, encEmail) {
 
   global.PanelAppointmentCreate = Object.freeze({
     toggleNewPackage,
+    createPackageRecord: _createPackageFromBooking,
     updateNewPackage,
     bookWaitPatient,
     agendarHoy,

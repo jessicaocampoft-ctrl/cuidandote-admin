@@ -237,6 +237,8 @@ function verDetalle(id) {
         ${row('ID cita', esc(c.id))}
       </div>
       ${financialHtml}
+      ${global.PanelPackageRecommendations?.detailHtml ? global.PanelPackageRecommendations.detailHtml(c) : ''}
+      ${global.PanelAdditionalServices?.detailHtml ? global.PanelAdditionalServices.detailHtml(c) : ''}
       ${patientInsightHtml(c)}
       <!-- Notas internas editables -->
       <div style="margin-top:10px;padding:10px 12px;background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.25);border-radius:8px">

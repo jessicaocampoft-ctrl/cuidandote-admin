@@ -131,6 +131,38 @@
     </details>`;
   }
 
+  // Citas de este mes que ya pasaron y no tienen el pago aprobado.
+  const PENDING = ['appointment-balance', 'appointment-partial', 'package-session-due', 'under-review'];
+  function unpaid() {
+    const now = todayStr();
+    const fromStr = now.slice(0, 8) + '01';
+    const summary = global.PanelPackages?.getAppointmentFinancialSummary;
+    return citas().filter(c => {
+      const f = day(c.fecha);
+      const estado = plain(c.estado);
+      if (!c || c._esEvento || isRegistro(c) || !f || f >= now || f < fromStr) return false;
+      if (SKIP.some(s => estado.includes(s)) || c.estadoCita === 'CANCELADA' || c.estadoCita === 'NO_ASISTIO') return false;
+      if (['PAGO_APROBADO', 'NO_REQUIERE_PAGO'].includes(c.estadoPago) || c.pago) return false;
+      if (typeof summary !== 'function') return true;
+      // Se ignora el estado "atendida" solo para saber si falta plata.
+      const s = summary({ ...c, estadoCita: '', estado: '' });
+      c._rxPago = s;
+      return PENDING.includes(s.kind);
+    }).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  }
+
+  function renderUnpaidSection() {
+    const items = unpaid();
+    if (!items.length) return '';
+    const money = v => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO');
+    const total = items.reduce((s, c) => s + Number((c._rxPago && (c._rxPago.appointmentBalance ?? c._rxPago.price)) || 0), 0);
+    const rows = items.slice(0, 40).map(c => `<div class="rx-row"><div class="rx-main"><strong>${escHtml(c.nombre)}</strong><span class="rx-muted">${escHtml(fmt(day(c.fecha)))} · ${escHtml(c.hora || '')} · ${escHtml(c.servicio || '')}</span><span class="rx-days">${escHtml((c._rxPago && c._rxPago.label) || 'Pago pendiente')}</span></div><div class="rx-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="abrirPagoCita('${escHtml(c.id)}')">Registrar pago</button></div></div>`).join('');
+    return `<details class="daily-group rx-alert">
+      <summary><span>Citas pasadas sin pago aprobado</span><strong>${items.length}</strong></summary>
+      <div class="daily-group-body"><p class="rx-help">Citas de este mes que ya pasaron y no tienen el pago aprobado${total ? ` (en total ${money(total)})` : ''}. Regístralo o apruébalo para que cuadren las ventas y la liquidación.</p>${rows}</div>
+    </details>`;
+  }
+
   function injectStyles() {
     if (document.getElementById('reactivationStyles')) return;
     const s = document.createElement('style');
@@ -149,5 +181,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectStyles); else injectStyles();
 
-  global.PanelReactivation = Object.freeze({ list, renderSection, renderUnassignedSection, unassigned, setContacted, toggleContacted, message });
+  global.PanelReactivation = Object.freeze({ list, renderSection, renderUnassignedSection, unassigned, unpaid, renderUnpaidSection, setContacted, toggleContacted, message });
 })(window);

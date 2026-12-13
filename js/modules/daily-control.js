@@ -343,16 +343,55 @@ function _section(title, count, content, emptyText, open=true) {
   </details>`;
 }
 
+// Recordatorio de citas de mañana: WhatsApp con mensaje listo y registro de la
+// respuesta del paciente (Confirmó / Canceló) en AdminKV.
+const _CONFIRM_KEY = 'confirmaciones_citas_v1';
+function _confirmations() { try { const raw = global.kvGet?.(_CONFIRM_KEY); const v = raw ? JSON.parse(raw) : {}; return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } }
+function _confirmMessage(c) {
+  const first = String(c.nombre || '').trim().split(/\s+/)[0] || '';
+  let fecha = c.fecha;
+  try { fecha = new Date(normDate(c.fecha) + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (_) {}
+  const lugar = /domicilio/i.test(c.modalidad || '') ? '🏠 A domicilio' : /virtual/i.test(c.modalidad || '') ? '💻 Virtual' : '📍 En el consultorio';
+  return `Hola ${first}! Te escribo de Cuidándote Fisioterapia para confirmar tu cita de mañana 📋\n\n*${c.servicio || 'Fisioterapia'}*\n${fecha} · ${c.hora || ''}\n${lugar}\n\nResponde:\n✅ *1* — Sí confirmo mi asistencia\n❌ *2* — Necesito cancelar o cambiar el horario\n\n¡Gracias!`;
+}
+function setConfirmation(citaId, estado) {
+  const all = _confirmations();
+  if (!estado) delete all[citaId];
+  else {
+    let por = '';
+    try { por = (currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || ''; } catch (_) {}
+    all[citaId] = { estado, fecha: today(), por };
+  }
+  global.kvSet?.(_CONFIRM_KEY, JSON.stringify(all));
+  global.PanelStorage?._flushKV?.()?.catch?.(() => null);
+  if (estado === 'cancelo' && typeof toast === 'function') toast('Anotado. Cancela o reprograma la cita en la agenda para liberar el espacio.', 'warn');
+  renderDailyControl();
+}
+
 function _renderTomorrow(data) {
   if (!data.tomorrow.length) return '<div class="daily-empty">No hay citas programadas para mañana.</div>';
-  return data.tomorrow.map(c => {
+  const conf = _confirmations();
+  const done = data.tomorrow.filter(c => conf[c.id]).length;
+  const head = `<p class="rx-help" style="margin:0 0 8px">Envía el recordatorio por WhatsApp y marca la respuesta. Respondieron ${done} de ${data.tomorrow.length}.</p>`;
+  return head + data.tomorrow.map(c => {
     const paymentFlag = ['Pendiente de pago','Pago por verificar','Pago rechazado'].includes(c.estado || '')
       ? `<span class="daily-flag warn">${esc(c.estado)}</span>` : '';
-    return `<div class="daily-tomorrow-row">
+    const digits = String(c.telefono || '').replace(/\D/g, '');
+    const phone = digits.length === 10 ? '57' + digits : digits;
+    const wa = phone.length >= 9
+      ? `<a class="daily-btn ghost" style="background:#25D366;color:#fff;border-color:#25D366;text-decoration:none" href="https://wa.me/${phone}?text=${encodeURIComponent(_confirmMessage(c))}" target="_blank" rel="noopener">WhatsApp</a>`
+      : '<span class="daily-flag warn">Sin teléfono</span>';
+    const st = conf[c.id] && conf[c.id].estado;
+    const id = esc(c.id);
+    const chip = st === 'confirmo' ? '<span class="daily-flag" style="background:#dcfce7;color:#15803d">✅ Confirmó</span>' : st === 'cancelo' ? '<span class="daily-flag warn">❌ Canceló</span>' : '';
+    const actions = st
+      ? `${chip}<button class="daily-btn ghost" type="button" onclick="PanelDailyControl.setConfirmation('${id}', '')">Deshacer</button>${st === 'cancelo' ? `<button class="daily-btn ghost" type="button" onclick="editarCita('${id}')">Abrir cita</button>` : ''}`
+      : `${wa}<button class="daily-btn ghost" type="button" onclick="PanelDailyControl.setConfirmation('${id}', 'confirmo')">Confirmó</button><button class="daily-btn ghost" type="button" onclick="PanelDailyControl.setConfirmation('${id}', 'cancelo')">Canceló</button>`;
+    return `<div class="daily-tomorrow-row" style="flex-wrap:wrap">
       <strong>${esc(c.hora || '—')}</strong>
       <div><b>${esc(c.nombre || 'Paciente')}</b><span>${esc(c.servicio || '')}</span></div>
       ${paymentFlag}
-      <button class="daily-btn ghost" type="button" onclick="showView('agenda')">Ver</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-left:auto">${actions}</div>
     </div>`;
   }).join('');
 }
@@ -394,7 +433,9 @@ function renderDailyControl() {
     ${_section('Gestión pendiente', managementCount, _renderManagement(data), 'No hay bonos ni acciones comerciales pendientes.', managementCount > 0)}
     ${global.PanelProfessionalClose ? global.PanelProfessionalClose.renderSection() : ''}
     ${global.PanelProfessionalClose ? global.PanelProfessionalClose.renderHoursSection() : ''}
+    ${global.PanelPackageRecommendations ? global.PanelPackageRecommendations.renderSection() : ''}
     ${global.PanelReactivation ? global.PanelReactivation.renderUnassignedSection() : ''}
+    ${global.PanelReactivation?.renderUnpaidSection ? global.PanelReactivation.renderUnpaidSection() : ''}
     ${global.PanelReactivation ? global.PanelReactivation.renderSection() : ''}
     <details class="daily-group daily-tomorrow" open>
       <summary><span>Preparar mañana</span><strong>${data.tomorrow.length} cita${data.tomorrow.length === 1 ? '' : 's'}</strong></summary>
@@ -556,6 +597,7 @@ function initDailyControl() {
 }
 
 global.PanelDailyControl = Object.freeze({
+  setConfirmation,
   collectDailyControl,
   renderDailyControl,
   initDailyControl,
