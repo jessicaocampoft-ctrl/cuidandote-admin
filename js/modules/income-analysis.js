@@ -55,10 +55,11 @@ function _facturacionEnRango(desde, hasta) {
   const citas = citasReales().filter(c => inRange(c.fecha));
   const eventos = (allData.eventos||[]).filter(e => inRange(e.fecha));
   const paquetes = _getPkAsignados().filter(p => p.fechaCompra && inRange(p.fechaCompra));
+  const valorCita = global.PanelPackageIncome.valuer();
   return {
-    citas: citas.reduce((sum,c)=>sum+parsePrecio(c.precio),0),
+    citas: citas.reduce((sum,c)=>sum+valorCita(c),0),
     eventos: eventos.reduce((sum,e)=>sum+parsePrecio(e.cobro),0),
-    paquetes: paquetes.reduce((sum,p)=>sum+parsePrecio(p.precio),0),
+    paquetes: global.PanelPackageIncome.received(desde, hasta),
     referidos: global.PanelReferralPayments?.total?.(desde, hasta) || 0,
     citasN:citas.length, eventosN:eventos.length, paquetesN:paquetes.length
   };
@@ -591,9 +592,10 @@ function _rankingMesesFacturacion() {
     const clave = f.slice(0,7); if (!meses[clave]) meses[clave] = { total:0, citas:0, eventos:0, paquetes:0 };
     meses[clave].total += parsePrecio(valor);
   };
-  citasReales().forEach(c => { agregar(c.fecha, c.precio); const f=normDate(c.fecha); if(f) meses[f.slice(0,7)].citas++; });
+  const valorCita = global.PanelPackageIncome.valuer();
+  citasReales().forEach(c => { agregar(c.fecha, valorCita(c)); const f=normDate(c.fecha); if(f) meses[f.slice(0,7)].citas++; });
   (allData.eventos||[]).forEach(e => { agregar(e.fecha, e.cobro); const f=normDate(e.fecha); if(f && meses[f.slice(0,7)]) meses[f.slice(0,7)].eventos++; });
-  _getPkAsignados().forEach(p => { agregar(p.fechaCompra, p.precio); const f=normDate(p.fechaCompra); if(f && meses[f.slice(0,7)]) meses[f.slice(0,7)].paquetes++; });
+  _getPkAsignados().forEach(p => { agregar(p.fechaCompra, 0); global.PanelPackageIncome.entries(p).forEach(a => agregar(a.fecha, a.valor)); const f=normDate(p.fechaCompra); if(f && meses[f.slice(0,7)]) meses[f.slice(0,7)].paquetes++; });
   const filas = Object.entries(meses).filter(([,v])=>v.total>0).sort((a,b)=>b[1].total-a[1].total);
   if (!filas.length) return '';
   const max = filas[0][1].total || 1;

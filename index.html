@@ -8820,32 +8820,34 @@ function initDashboard() {
   document.getElementById('stMes').textContent      = mes;
   document.getElementById('stPacientes').textContent = pacs;
 
+  const valorCita = window.PanelPackageIncome.valuer({ home: true });
   // Cobrado = citas del mes ya ocurridas (fecha <= hoy) + eventos del mes ya ocurridos
   const citasMesAll = citas.filter(c => { const [cy,cm]=normDate(c.fecha).split('-'); return +cm===m && +cy===y; });
-  const cobradoCitas = citasMesAll.filter(c => normDate(c.fecha) <= todayStr).reduce((s,c) => s + parsePrecio(c.precio), 0);
+  const cobradoCitas = citasMesAll.filter(c => normDate(c.fecha) <= todayStr).reduce((s,c) => s + valorCita(c), 0);
   const cobradoEventosMes = (allData.eventos || [])
     .filter(e => { const [cy,cm]=normDate(e.fecha).split('-'); return +cm===m && +cy===y && normDate(e.fecha) <= todayStr; })
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
   const refTotal = (a, b) => window.PanelReferralPayments?.total?.(a, b) || 0;
-  const cobrado = cobradoCitas + cobradoEventosMes - refTotal(todayStr.slice(0, 8) + '01', todayStr);
+  const pkTotal = window.PanelPackageIncome.receivedForHome;
+  const cobrado = cobradoCitas + cobradoEventosMes - refTotal(todayStr.slice(0, 8) + '01', todayStr) + pkTotal(todayStr.slice(0, 8) + '01', todayStr);
   document.getElementById('stCobrado').textContent = cobrado > 0 ? '$'+cobrado.toLocaleString('es-CO') : '—';
 
   const cobradoSemana = citas
     .filter(c => { const f=normDate(c.fecha); const [cy,cm,cd]=f.split('-'); const d=new Date(+cy,+cm-1,+cd); return d>=startW && d<=endW && f<=todayStr; })
-    .reduce((s,c) => s + parsePrecio(c.precio), 0)
+    .reduce((s,c) => s + valorCita(c), 0)
     + (allData.eventos || [])
       .filter(e => { const f=normDate(e.fecha); const [cy,cm,cd]=f.split('-'); const d=new Date(+cy,+cm-1,+cd); return d>=startW && d<=endW && f<=todayStr; })
       .reduce((s,e) => s + parsePrecio(e.cobro), 0)
-    - refTotal(toDateStr(startW), todayStr);
+    - refTotal(toDateStr(startW), todayStr) + pkTotal(toDateStr(startW), todayStr);
   document.getElementById('stCobradoSemana').textContent = cobradoSemana > 0 ? '$'+cobradoSemana.toLocaleString('es-CO') : '—';
 
   const cobradoHoy = citas
     .filter(c => normDate(c.fecha) === todayStr)
-    .reduce((s,c) => s + parsePrecio(c.precio), 0)
+    .reduce((s,c) => s + valorCita(c), 0)
     + (allData.eventos || [])
       .filter(e => normDate(e.fecha) === todayStr)
       .reduce((s,e) => s + parsePrecio(e.cobro), 0)
-    - refTotal(todayStr, todayStr);
+    - refTotal(todayStr, todayStr) + pkTotal(todayStr, todayStr);
   document.getElementById('stCobradoHoy').textContent = cobradoHoy > 0 ? '$'+cobradoHoy.toLocaleString('es-CO') : '—';
 
   // Por cobrar este mes = citas FUTURAS del mes + eventos futuros del mes con cobro
@@ -8854,7 +8856,7 @@ function initDashboard() {
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
   const porCobrar = citasMesAll
     .filter(c => normDate(c.fecha) > todayStr)
-    .reduce((s,c) => s + parsePrecio(c.precio), 0) + porCobrarEventos;
+    .reduce((s,c) => s + valorCita(c), 0) + porCobrarEventos;
   document.getElementById('stPorCobrar').textContent = porCobrar > 0 ? '$'+porCobrar.toLocaleString('es-CO') : '—';
 
   // Por cobrar esta semana = citas FUTURAS dentro de la semana actual
@@ -8863,7 +8865,7 @@ function initDashboard() {
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
   const porCobrarSemana = citas
     .filter(c => { const f=normDate(c.fecha); const [cy,cm,cd]=f.split('-'); const d=new Date(+cy,+cm-1,+cd); return d>=startW && d<=endW && f>todayStr; })
-    .reduce((s,c) => s + parsePrecio(c.precio), 0) + porCobrarSemanaEventos;
+    .reduce((s,c) => s + valorCita(c), 0) + porCobrarSemanaEventos;
   document.getElementById('stPorCobrarSemana').textContent = porCobrarSemana > 0 ? '$'+porCobrarSemana.toLocaleString('es-CO') : '—';
 
   // Meta mensual
@@ -13422,12 +13424,13 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="js/modules/database.js?v=20261103-resilient-booking"></script>
   <script src="js/modules/referrals.js"></script>
 <script src="js/modules/packages.js?v=20261213-paquete-rec"></script>
-  <script src="js/modules/finance.js?v=20261214-referidos"></script>
+  <script src="js/modules/package-income.js?v=20261214-abonos"></script>
+  <script src="js/modules/finance.js?v=20261214-abonos"></script>
   <script src="js/modules/kpi.js?v=20261018-reference-costs"></script>
   <script src="js/modules/budget.js?v=20261108-recurring-campaign-costs"></script>
   <script src="js/modules/monthly-report.js?v=20261108-recurring-campaign-costs"></script>
 <script src="js/modules/smart-metrics.js"></script>
-<script src="js/modules/income-analysis.js?v=20261214-referidos"></script>
+<script src="js/modules/income-analysis.js?v=20261214-abonos"></script>
 <script src="js/modules/patient-follow-up.js?v=20260930-followup-omit-v2"></script>
 <script src="js/modules/patient-recovery.js"></script>
 <script src="js/modules/operations-automation.js"></script>

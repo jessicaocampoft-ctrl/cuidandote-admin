@@ -97,11 +97,12 @@ function renderFinanzas() {
     const d = new Date(y, m-1-i, 1);
     meses6.push({ m: d.getMonth()+1, y: d.getFullYear(), label: MESES_CORTO[d.getMonth()] });
   }
+  const valorCita = global.PanelPackageIncome.valuer();
   const totales = meses6.map(mes => ({
     ...mes,
     total: citas
       .filter(c => { const [cy,cm]=normDate(c.fecha).split('-'); return +cm===mes.m && +cy===mes.y; })
-      .reduce((s,c) => s + parsePrecio(c.precio), 0)
+      .reduce((s,c) => s + valorCita(c), 0)
       + calcIngresoPaquetesMes(mes.m, mes.y)
       + calcIngresoEntrenamientoMes(mes.m, mes.y)
       + (allData.eventos || [])
@@ -133,7 +134,7 @@ function renderFinanzas() {
     .filter(c => { const [cy,cm]=normDate(c.fecha).split('-'); return +cm===m && +cy===y; })
     .forEach(c => {
       const s = c.servicio || 'Sin servicio';
-      servMap[s] = (servMap[s] || 0) + parsePrecio(c.precio);
+      servMap[s] = (servMap[s] || 0) + valorCita(c);
     });
   (allData.eventos || [])
     .filter(e => { const [cy,cm]=normDate(e.fecha).split('-'); return +cm===m && +cy===y; })
@@ -141,12 +142,13 @@ function renderFinanzas() {
       const s = e.tipo || 'Evento externo';
       servMap[s] = (servMap[s] || 0) + parsePrecio(e.cobro);
     });
-  _getPkAsignados()
-    .filter(p => { if (!p.fechaCompra) return false; const [py,pm]=p.fechaCompra.split('-'); return +pm===m && +py===y; })
-    .forEach(p => {
-      const s = p.nombre || 'Paquete';
-      servMap[s] = (servMap[s] || 0) + parsePrecio(p.precio);
-    });
+  const mesClave = `${y}-${String(m).padStart(2,'0')}`;
+  _getPkAsignados().forEach(p => {
+    const valor = global.PanelPackageIncome.entries(p).filter(a => a.fecha.startsWith(mesClave)).reduce((s,a) => s + a.valor, 0);
+    if (!valor) return;
+    const s = p.nombre || 'Paquete';
+    servMap[s] = (servMap[s] || 0) + valor;
+  });
   const ingresoEntrenamientoMes = calcIngresoEntrenamientoMes(m, y);
   if (ingresoEntrenamientoMes > 0) {
     servMap['Entrenamiento funcional'] = (servMap['Entrenamiento funcional'] || 0) + ingresoEntrenamientoMes;
@@ -176,7 +178,7 @@ function renderFinanzas() {
   const eventosValFuturas = (allData.eventos || [])
     .filter(e => { const [cy,cm]=normDate(e.fecha).split('-'); return +cm===m && +cy===y && normDate(e.fecha) > todayStr2; })
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
-  const futurasVal   = citasMes.filter(c => normDate(c.fecha) > todayStr2).reduce((s,c) => s + parsePrecio(c.precio), 0) + eventosValFuturas;
+  const futurasVal   = citasMes.filter(c => normDate(c.fecha) > todayStr2).reduce((s,c) => s + valorCita(c), 0) + eventosValFuturas;
   const ingresoPaquetesMes = calcIngresoPaquetesMes(m, y);
   const referidosMes = global.PanelReferralPayments?.monthTotal?.(m, y, true) || 0;
   const ticketProm   = pasadasN > 0 ? Math.round(cobradoMes / pasadasN) : 0;
@@ -361,9 +363,10 @@ function calcCobradoMes(mesParam, anyoParam) {
   const y = anyoParam || now.getFullYear();
   const todayStr = today();
   const esPasado = y < now.getFullYear() || (y === now.getFullYear() && m < now.getMonth()+1);
+  const valorCita = global.PanelPackageIncome.valuer();
   const citasTotal = citasReales()
     .filter(c => { const [cy,cm]=normDate(c.fecha).split('-'); return +cm===m && +cy===y && (esPasado || normDate(c.fecha) <= todayStr); })
-    .reduce((s,c) => s + parsePrecio(c.precio), 0);
+    .reduce((s,c) => s + valorCita(c), 0);
   const eventosTotal = (allData.eventos || [])
     .filter(e => { const [cy,cm]=normDate(e.fecha).split('-'); return +cm===m && +cy===y && (esPasado || normDate(e.fecha) <= todayStr); })
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
@@ -372,9 +375,8 @@ function calcCobradoMes(mesParam, anyoParam) {
 }
 
 function calcIngresoPaquetesMes(m, y) {
-  return _getPkAsignados()
-    .filter(p => { if (!p.fechaCompra) return false; const [py,pm] = p.fechaCompra.split('-'); return +pm===m && +py===y; })
-    .reduce((s,p) => s + parsePrecio(p.precio), 0);
+  const clave = `${y}-${String(m).padStart(2,'0')}`;
+  return global.PanelPackageIncome.received(clave + '-01', clave + '-31');
 }
 
 function calcIngresoEntrenamientoMes(m, y) {

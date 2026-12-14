@@ -17,6 +17,7 @@ const files = [
   'js/modules/additional-services.js',
   'js/modules/package-recommendations.js',
   'js/modules/referral-payments.js',
+  'js/modules/package-income.js',
   'js/modules/packages.js',
   'js/modules/waitlist.js',
   'js/modules/daily-control.js',
