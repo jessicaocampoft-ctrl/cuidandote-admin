@@ -165,6 +165,10 @@
           runtime.loginLockedUntil = Date.now() + 120000;
           runtime.loginAttempts = 0;
           showAdminError(ctx, 'Demasiados intentos fallidos. Acceso bloqueado por 2 minutos.');
+        } else if (data.error && !/contrase|incorrect/i.test(String(data.error))) {
+          // El servidor explica el motivo real (p. ej. bloqueo de 5 minutos):
+          // mostrarlo en lugar de decir siempre "contraseña incorrecta".
+          showAdminError(ctx, String(data.error));
         } else {
           const remaining = 5 - runtime.loginAttempts;
           showAdminError(ctx, `Contraseña incorrecta. Intentos restantes: ${remaining}`);
