@@ -89,7 +89,7 @@
     fillAgendaFilter();
     ['ncAtendidoPor', 'editAtendidoPor'].forEach(id => {
       const el = document.getElementById(id);
-      if (el && el.options.length <= 1) fillSelect(el, el.value);
+      if (el && el.options.length <= 1) fillSelect(el, el.value, 'Sin asignar por ahora');
     });
   }
 

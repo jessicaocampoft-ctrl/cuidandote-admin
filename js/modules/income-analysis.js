@@ -59,6 +59,7 @@ function _facturacionEnRango(desde, hasta) {
     citas: citas.reduce((sum,c)=>sum+parsePrecio(c.precio),0),
     eventos: eventos.reduce((sum,e)=>sum+parsePrecio(e.cobro),0),
     paquetes: paquetes.reduce((sum,p)=>sum+parsePrecio(p.precio),0),
+    referidos: global.PanelReferralPayments?.total?.(desde, hasta) || 0,
     citasN:citas.length, eventosN:eventos.length, paquetesN:paquetes.length
   };
 }
@@ -73,7 +74,7 @@ function renderComparacionFacturacion() {
   if (!out || !da || !ha || !db || !hb) return;
   if (da > ha || db > hb) { out.innerHTML='<div style="font-size:.82rem;color:#dc2626">Revisa las fechas: cada inicio debe ser anterior o igual al final.</div>'; return; }
   const a = _facturacionEnRango(da,ha), b = _facturacionEnRango(db,hb);
-  a.total = a.citas+a.eventos+a.paquetes; b.total = b.citas+b.eventos+b.paquetes;
+  a.total = a.citas+a.eventos+a.paquetes-a.referidos; b.total = b.citas+b.eventos+b.paquetes-b.referidos;
   const diff = a.total-b.total, pct = b.total ? Math.round(diff/b.total*100) : null;
   const color = diff > 0 ? 'var(--ok)' : diff < 0 ? '#dc2626' : 'var(--muted)';
   const amount = n => '$'+n.toLocaleString('es-CO');
@@ -82,7 +83,7 @@ function renderComparacionFacturacion() {
     <div style="padding:13px;background:rgba(27,191,176,.07);border:1px solid rgba(27,191,176,.28);border-radius:10px"><div style="font-size:.72rem;color:var(--muted);margin-bottom:4px">PERÍODO A · ${_compRangeLabel(da,ha)}</div><div style="font-family:var(--font-h);font-size:1.25rem;font-weight:700;color:var(--primary)">${amount(a.total)}</div><div style="font-size:.73rem;color:var(--muted);margin-top:4px">${details(a)}</div></div>
     <div style="padding:13px;background:rgba(99,102,241,.06);border:1px solid rgba(99,102,241,.25);border-radius:10px"><div style="font-size:.72rem;color:var(--muted);margin-bottom:4px">PERÍODO B · ${_compRangeLabel(db,hb)}</div><div style="font-family:var(--font-h);font-size:1.25rem;font-weight:700;color:#6366f1">${amount(b.total)}</div><div style="font-size:.73rem;color:var(--muted);margin-top:4px">${details(b)}</div></div>
     <div style="padding:13px;background:var(--s2);border-radius:10px;border-left:3px solid ${color}"><div style="font-size:.72rem;color:var(--muted);margin-bottom:4px">DIFERENCIA A VS. B</div><div style="font-family:var(--font-h);font-size:1.25rem;font-weight:700;color:${color}">${diff>=0?'+':'−'}${amount(Math.abs(diff))}</div><div style="font-size:.73rem;color:var(--muted);margin-top:4px">${pct===null?'No hay base para porcentaje':(pct>=0?'+':'')+pct+'%'}</div></div>
-  </div><div style="font-size:.72rem;color:var(--muted);margin-top:9px">Incluye valores registrados en citas no canceladas, eventos cobrados y paquetes vendidos dentro de cada período.</div>`;
+  </div><div style="font-size:.72rem;color:var(--muted);margin-top:9px">Incluye valores registrados en citas no canceladas, eventos cobrados y paquetes vendidos dentro de cada período, menos los pagos por referidos.</div>`;
 }
 
 function _ingFmt(d) { return d.toLocalDateStr(); }

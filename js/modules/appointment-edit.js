@@ -237,6 +237,7 @@ function verDetalle(id) {
         ${row('ID cita', esc(c.id))}
       </div>
       ${financialHtml}
+      ${global.PanelReferralPayments?.detailHtml && !esCancelada ? global.PanelReferralPayments.detailHtml(c) : ''}
       ${global.PanelPackageRecommendations?.detailHtml ? global.PanelPackageRecommendations.detailHtml(c) : ''}
       ${global.PanelAdditionalServices?.detailHtml ? global.PanelAdditionalServices.detailHtml(c) : ''}
       ${patientInsightHtml(c)}

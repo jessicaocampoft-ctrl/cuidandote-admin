@@ -112,6 +112,7 @@ function refreshPackageLinkForPatient() {
   if (!wrap || !link || !choices) return;
   const paciente = {nombre:(document.getElementById('ncName')?.value || '').trim(), telefono:(document.getElementById('ncPhone')?.value || '').trim()};
   global.PanelPatientOrigin?.prefillForPatient?.('nc');
+  global.PanelReferralPayments?.suggestFromOrigin?.();
   const paquetes = global.PanelPackages?.getActivePackagesForPatient?.(paciente) || [];
   link.value = '';
   choices.innerHTML = paquetes.map(p => {
@@ -315,8 +316,10 @@ async function submitAdminBookingMulti() {
   const mod  = document.getElementById('ncMod').value;
   if (!name || !serv) { toast('Completa los campos obligatorios (*)','err'); return; }
   const proId = document.getElementById('ncAtendidoPor')?.value || '';
-  if (!proId) { toast('Elige la profesional responsable de la cita', 'err'); document.getElementById('ncAtendidoPor')?.focus(); return; }
-  const proError = global.PanelProfessionals?.validate?.(proId, serv);
+  // Sin profesional se puede agendar: queda "Sin asignar" y se elige después.
+  const referido = global.PanelReferralPayments?.read?.('nc') || { ok: true, value: null };
+  if (!referido.ok) { toast(referido.error, 'err'); return; }
+  const proError = proId ? global.PanelProfessionals?.validate?.(proId, serv) : '';
   if (proError) { alert(proError); return; }
 
   // Reunir fechas según modo
@@ -442,6 +445,8 @@ async function submitAdminBookingMulti() {
       _addOptimisticAppointment(data, d);
       await _assignProfessional(d.id, data.profesionalId, avisosProfesional);
       await _saveOrigin(d.id, origen, avisosProfesional);
+      // Con varias fechas, el referido se paga una sola vez: en la primera cita creada.
+      if (referido.value && creadas === 1 && d.id) global.PanelReferralPayments.put(d.id, referido.value);
       const creada = (allData.citas || []).find(c => String(c.id) === String(d.id));
       if (data.packageId && creada) global.PanelPackages?.reserveSessionForAppointment?.(creada);
     } catch(e) {
@@ -844,6 +849,7 @@ function clearNuevaCita() {
   const atendidoPor = document.getElementById('ncAtendidoPor');
   if (atendidoPor) atendidoPor.value = '';
   global.PanelPatientOrigin?.reset?.('nc');
+  global.PanelReferralPayments?.resetNew?.();
   const newPk = document.getElementById('ncNewPackage');
   if (newPk) { newPk.checked = false; ['ncNpValor','ncNpAbono'].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; delete el.dataset.touched; } }); const s = document.getElementById('ncNpSesiones'); if (s) s.value = '5'; const ab = document.getElementById('ncNpAbierto'); if (ab) ab.checked = false; toggleNewPackage(); }
   _cobrarDesplazamiento = true;

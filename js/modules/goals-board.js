@@ -145,6 +145,7 @@
     const denom = inMonth.filter(c => !isCourtesy(c)).length;
     const cancelacion = denom ? cancelled.length / denom * 100 : 0;
 
+    const referidos = global.PanelReferralPayments?.items?.(month + '-01', month + '-31') || [];
     const first = firstVisits(all);
     const nuevos = Object.values(first).filter(c => ym(c.fecha) === month).map(c => {
       // Origen: el de la primera cita; si no lo tiene, el que tenga otra cita del paciente.
@@ -154,10 +155,15 @@
         const other = all.find(x => patientKey(x) === k && ORIGINS.includes(x.origen));
         origen = other ? other.origen : 'Institucional';
       }
-      return { cita: c, nombre: c.nombre, fecha: c.fecha, origen, pagada: isPaid(c) };
+      // Si en sus citas del mes ya se anotó un pago por referido, ese pago reemplaza la comisión automática.
+      const k2 = patientKey(c);
+      const conReferido = referidos.find(x => patientKey(x.cita) === k2) || null;
+      return { cita: c, nombre: c.nombre, fecha: c.fecha, origen, pagada: isPaid(c), conReferido };
     });
     const nuevosPagados = nuevos.filter(n => n.pagada);
     const byOrigin = o => nuevosPagados.filter(n => n.origen === o);
+    const autoFee = o => byOrigin(o).filter(n => !n.conReferido).length;
+    const referidoDe = name => referidos.filter(x => x.quien === name && x.pagada);
 
     const isNat = c => /natalia/i.test(proName(c));
     const natAtendidas = inMonth.filter(c => isNat(c) && isAttended(c));
@@ -170,7 +176,7 @@
     return {
       month, citas: valid.length, ventas, ventasCitas, adicionalesTotal: adic.total, natAdic, ticket, prevTicket, conPrecio: withPrice.length,
       cancelacion, canceladas: cancelled.length, totalCitas: denom,
-      nuevos, nuevosPagados, byOrigin,
+      nuevos, nuevosPagados, byOrigin, autoFee, referidoDe,
       natAtenciones: natAtendidas.length, natBienestar: natBienestar.length,
       sinOrigen: inMonth.filter(c => !c.origen).length,
       sinProfesional: inMonth.filter(c => !c.profesionalId && !isCancelled(c)).length
@@ -227,17 +233,21 @@
     const ticketIncrease = ticketBase > 0 ? Math.max(0, m.ticket - ticketBase) * m.conPrecio : 0;
     const comisiones = {
       Michelle: [
-        { label: `Pacientes nuevos captados × ${money(fee)}`, count: values.michelle.captados, amount: values.michelle.captados * fee },
+        { label: `Pacientes nuevos captados × ${money(fee)}`, count: m.autoFee('Captación directa-Michelle'), amount: m.autoFee('Captación directa-Michelle') * fee },
         { label: `${c.michTicketPct}% del aumento del ticket (tope ${money(c.michTicketCap)})`, detail: ticketBase ? `Ticket ${money(m.ticket)} vs. ${money(ticketBase)} el mes anterior` : 'Sin ticket del mes anterior para comparar', amount: Math.min(c.michTicketCap, Math.round(ticketIncrease * c.michTicketPct / 100)) }
       ],
       Natalia: [
-        { label: `Referidos que pagaron su 1.ª cita × ${money(fee)}`, count: m.byOrigin('Referido-Natalia').length, amount: m.byOrigin('Referido-Natalia').length * fee },
+        { label: `Referidos que pagaron su 1.ª cita × ${money(fee)}`, count: m.autoFee('Referido-Natalia'), amount: m.autoFee('Referido-Natalia') * fee },
         { label: `${c.natAddPct}% de sus servicios adicionales`, detail: `Vendido: ${money(m.natAdic.valor + (Number(man.natAdicionalesValor) || 0))}${Number(man.natAdicionalesValor) ? ' (incluye lo anotado a mano)' : ''}`, amount: Math.round((m.natAdic.valor + (Number(man.natAdicionalesValor) || 0)) * c.natAddPct / 100) }
       ],
       Miguel: [
-        { label: `Pacientes de redes que pagaron su 1.ª cita × ${money(fee)}`, count: values.miguel.redes, amount: values.miguel.redes * fee }
+        { label: `Pacientes de redes que pagaron su 1.ª cita × ${money(fee)}`, count: m.autoFee('Redes-Miguel'), amount: m.autoFee('Redes-Miguel') * fee }
       ]
     };
+    Object.keys(comisiones).forEach(name => {
+      const list = m.referidoDe(name);
+      if (list.length) comisiones[name].push({ label: 'Pagos por referido anotados en las citas', detail: list.map(x => x.cita.nombre).join(', '), count: list.length, amount: list.reduce((s, x) => s + x.monto, 0) });
+    });
 
     const ft = global.PanelFunctionalTraining?.getMonthlyShare?.(month) || null;
     const funcional = ft ? ft.parteEntrenadora : 0;
@@ -324,7 +334,7 @@
   function newPatientsList(d) {
     if (!d.m.nuevos.length) return '<div class="gb-muted">No hay pacientes nuevos este mes.</div>';
     const who = { 'Redes-Miguel': 'Miguel', 'Captación directa-Michelle': 'Michelle', 'Referido-Natalia': 'Natalia', 'Institucional': '— (sin comisión)' };
-    return d.m.nuevos.slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).map(n => `<div class="gb-det"><span><b>${esc(n.nombre)}</b> · ${esc(n.fecha)} · ${esc(global.PanelPatientOrigin?.label?.({ origen: n.origen, origenDetalle: n.cita.origenDetalle }) || n.origen)}${n.cita.origen ? '' : ' <small>(sin origen registrado)</small>'}</span><span>${n.pagada ? `Comisiona: <b>${esc(who[n.origen])}</b>` : '<span style="color:#b45309">1.ª cita sin pago aprobado</span>'} <button class="btn btn-ghost btn-sm" onclick="verDetalle && verDetalle('${esc(n.cita.id)}')">Ver</button></span></div>`).join('');
+    return d.m.nuevos.slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).map(n => `<div class="gb-det"><span><b>${esc(n.nombre)}</b> · ${esc(n.fecha)} · ${esc(global.PanelPatientOrigin?.label?.({ origen: n.origen, origenDetalle: n.cita.origenDetalle }) || n.origen)}${n.cita.origen ? '' : ' <small>(sin origen registrado)</small>'}</span><span>${n.conReferido ? `Pago por referido: <b>${esc(n.conReferido.quien)}</b> ${money(n.conReferido.monto)}${n.conReferido.pagada ? '' : ' (cuando pague la cita)'}` : n.pagada ? `Comisiona: <b>${esc(who[n.origen])}</b>` : '<span style="color:#b45309">1.ª cita sin pago aprobado</span>'} <button class="btn btn-ghost btn-sm" onclick="verDetalle && verDetalle('${esc(n.cita.id)}')">Ver</button></span></div>`).join('');
   }
 
   function manualForm(d) {

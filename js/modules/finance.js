@@ -107,6 +107,7 @@ function renderFinanzas() {
       + (allData.eventos || [])
           .filter(e => { const [cy,cm]=normDate(e.fecha).split('-'); return +cm===mes.m && +cy===mes.y; })
           .reduce((s,e) => s + parsePrecio(e.cobro), 0)
+      - (global.PanelReferralPayments?.monthTotal?.(mes.m, mes.y, false) || 0)
   }));
   const maxVal = Math.max(...totales.map(t => t.total), 1);
   if (chartEl) {
@@ -177,6 +178,7 @@ function renderFinanzas() {
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
   const futurasVal   = citasMes.filter(c => normDate(c.fecha) > todayStr2).reduce((s,c) => s + parsePrecio(c.precio), 0) + eventosValFuturas;
   const ingresoPaquetesMes = calcIngresoPaquetesMes(m, y);
+  const referidosMes = global.PanelReferralPayments?.monthTotal?.(m, y, true) || 0;
   const ticketProm   = pasadasN > 0 ? Math.round(cobradoMes / pasadasN) : 0;
 
   const resEl = document.getElementById('finResumenMes');
@@ -188,7 +190,8 @@ function renderFinanzas() {
         ${resRow('Próximas (futuras)', futurasN, futurasN>0?'color:var(--info)':'')}
         ${resRow('Canceladas', canceladasN, canceladasN>0?'color:var(--err)':'')}
         <div style="height:1px;background:var(--border);margin:4px 0"></div>
-        ${resRow('Total cobrado', '$' + cobradoMes.toLocaleString('es-CO'), 'color:var(--primary);font-weight:700')}
+        ${referidosMes > 0 ? resRow('Ingresos antes de referidos', '$' + (cobradoMes + referidosMes).toLocaleString('es-CO'), '') + resRow('Pagos por referidos', '− $' + referidosMes.toLocaleString('es-CO'), 'color:#7c3aed') + (global.PanelReferralPayments.financeHtml(m, y) || '') : ''}
+        ${resRow(referidosMes > 0 ? 'Total cobrado (ya sin referidos)' : 'Total cobrado', '$' + cobradoMes.toLocaleString('es-CO'), 'color:var(--primary);font-weight:700')}
         ${ingresoPaquetesMes > 0 ? resRow('  · Planes/paquetes', '$' + ingresoPaquetesMes.toLocaleString('es-CO'), 'color:var(--teal)') : ''}
         ${ingresoEntrenamientoMes > 0 ? resRow('  · Entrenamiento funcional', '$' + ingresoEntrenamientoMes.toLocaleString('es-CO'), 'color:var(--teal)') : ''}
         ${resRow('Por cobrar (futuras)', futurasVal > 0 ? '$' + futurasVal.toLocaleString('es-CO') : '—', 'color:var(--warn)')}
@@ -364,7 +367,8 @@ function calcCobradoMes(mesParam, anyoParam) {
   const eventosTotal = (allData.eventos || [])
     .filter(e => { const [cy,cm]=normDate(e.fecha).split('-'); return +cm===m && +cy===y && (esPasado || normDate(e.fecha) <= todayStr); })
     .reduce((s,e) => s + parsePrecio(e.cobro), 0);
-  return citasTotal + calcIngresoPaquetesMes(m, y) + calcIngresoEntrenamientoMes(m, y) + eventosTotal;
+  // Lo que se le da a quien refirió al paciente no es ingreso: se descuenta.
+  return citasTotal + calcIngresoPaquetesMes(m, y) + calcIngresoEntrenamientoMes(m, y) + eventosTotal - (global.PanelReferralPayments?.monthTotal?.(m, y, true) || 0);
 }
 
 function calcIngresoPaquetesMes(m, y) {
