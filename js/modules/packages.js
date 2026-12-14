@@ -132,6 +132,7 @@ function abrirModalPaquete(plIdxPre) {
   const valorPorSesion = document.getElementById('pkValorPorSesion'); if (valorPorSesion) valorPorSesion.value = '';
   if (typeof global.actualizarModalidadPagoPaquete === 'function') global.actualizarModalidadPagoPaquete();
   if (plIdxPre !== undefined) autocompletarPaqueteDesdePlantilla();
+  global.PanelPackageLoad?.reset?.();
   const pkModal = document.getElementById('modalPaquete'); if (pkModal) pkModal.style.display = 'flex';
 }
 
@@ -147,6 +148,7 @@ function autocompletarPaqueteDesdePlantilla() {
   if (sesiones) sesiones.value = Number(pl.sesiones) || '';
   if (valor) valor.value = pl.precio || '';
   if (typeof global.actualizarPlanCuotasPaquete === 'function') global.actualizarPlanCuotasPaquete();
+  global.PanelPackageLoad?.refresh?.();
 }
 
 function abrirModalPlantillaPaquete() { const m = document.getElementById('modalPlantillaPaquete'); if (m) m.style.display='flex'; }
@@ -284,10 +286,10 @@ function renderPaquetes() {
 }
 
 // Historial de abonos del paquete: fecha, valor, medio y quién lo registró.
-function _logAbono(p, valor, medio) {
+function _logAbono(p, valor, medio, fecha) {
   let por = 'Administración';
   try { por = (currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || por; } catch (_) {}
-  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:today(), valor, medio:medio || '', por});
+  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por});
 }
 
 function usarSesion(idx) {
@@ -308,9 +310,13 @@ function registrarAbonoPaquete(idx) {
   if (valor === null) return;
   const abono = parsePrecio(valor);
   if (!abono || abono <= 0 || abono > saldo) { toast('Ingresa un abono válido que no supere el saldo','err'); return; }
+  const fecha = prompt('¿Qué día lo recibió? (año-mes-día)', today());
+  if (fecha === null) return;
+  const dia = fecha.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || isNaN(new Date(dia + 'T12:00:00')) || dia > today()) { toast('Escribe la fecha así: ' + today() + ', sin pasar de hoy','err'); return; }
   p.valorTotal = total;
   p.abonado = actual + abono;
-  _logAbono(p, abono, '');
+  _logAbono(p, abono, '', dia);
   if (Array.isArray(p.cuotas) && p.cuotas.length) {
     let porAplicar = abono;
     p.cuotas = p.cuotas.map(cuota => {
