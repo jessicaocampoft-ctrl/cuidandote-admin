@@ -13,7 +13,19 @@
   const MODES = { PAGO_POR_SESION: 'Paga cada sesión', MITAD_Y_MITAD: '50% al inicio y 50% a la mitad', PAQUETE_COMPLETO: 'Completo (o con abonos)' };
   const METHODS = ['Transferencia', 'Efectivo', 'Nequi', 'Daviplata', 'Tarjeta'];
   const FS = 'background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.84rem;padding:7px 9px;outline:none';
-  let _editPhone = false, _form = '', _busy = false, _lastSync = 0;
+  // Resultado de la valoración (Jessica, 15 dic 2026): separa a quien necesita
+  // readaptación de quien solo necesita descargas. Precios acordados.
+  const TIPOS = { READAPTACION: '🟢 Necesita readaptación', DESCARGAS: '🔵 Necesita descargas', CONTROL: '⚪ Solo control' };
+  const VALOR_SESION_PLAN = 50000, VALORACION = 80000;
+  const CLUB_LINK = 'https://mpago.la/2p6ao2r';
+  const PRESETS = {
+    READAPTACION: { tipo: 'READAPTACION', sesiones: 8, modo: 'MITAD_Y_MITAD', valor: 8 * VALOR_SESION_PLAN, abierto: false, nota: '' },
+    DESC_CUELLO: { tipo: 'DESCARGAS', subtipo: 'PLAN3_CUELLO', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 225000 * 0.9 - VALORACION, abierto: false, nota: 'Plan 3 descargas de cuello y espalda: $225.000 con 10% de descuento ($202.500) y la valoración de $80.000 abonada = $122.500. Las 3 descargas se usan en las próximas 2 semanas.' },
+    DESC_COMPLETA: { tipo: 'DESCARGAS', subtipo: 'PLAN3_COMPLETA', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 330000 * 0.9 - VALORACION, abierto: false, nota: 'Plan 3 descargas completas: $330.000 con 10% de descuento ($297.000) y la valoración de $80.000 abonada = $217.000. Las 3 descargas se usan en las próximas 2 semanas.' },
+    CLUB: { tipo: 'DESCARGAS', subtipo: 'CLUB', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 75000, abierto: true, nota: 'Club cuello y espalda $75.000 al mes, cobro automático. Link: ' + CLUB_LINK },
+    CONTROL: { tipo: 'CONTROL', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 75000, abierto: true, nota: 'Agendar descarga suelta o control con fecha.' }
+  };
+  let _editPhone = false, _form = '', _busy = false, _lastSync = 0, _preset = null;
 
   const $ = id => document.getElementById(id);
   const h = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -42,6 +54,12 @@
       .map(x => ({ ...x, saldo: Math.max(0, x.total - x.pagado) })).filter(x => x.saldo > 0);
   }
   function describe(r) {
+    const pre = r.tipo && TIPOS[r.tipo] ? TIPOS[r.tipo] + ' · ' : '';
+    if (r.subtipo === 'CLUB') return pre + 'Club de cuello y espalda · $75.000 al mes · cobro automático';
+    if (r.tipo === 'CONTROL') return pre + 'Descarga suelta o control con fecha';
+    return pre + describeBase(r);
+  }
+  function describeBase(r) {
     if (!r.abierto && !r.sesiones && !r.valor) return 'Sesiones, valor y forma de pago por definir';
     const ses = r.abierto ? 'Sin número fijo de sesiones' : r.sesiones ? `${r.sesiones} sesiones` : 'Sesiones por definir';
     return `${ses} · ${r.valor ? money(r.valor) + (r.modo === 'PAGO_POR_SESION' ? ' por sesión' : ' en total') : 'valor por definir'} · ${MODES[r.modo] || ''}`;
@@ -50,10 +68,16 @@
 
   // Campos compartidos por "recomendar" (cita) y "crear" (Hoy).
   function fieldsHtml(prefix, r) {
-    return `<label style="font-size:.74rem;color:var(--muted)">Sesiones<br><input id="${prefix}Ses" type="number" min="2" max="60" value="${r.abierto ? '' : h(r.sesiones || '')}" ${r.abierto ? 'disabled' : ''} style="${FS};width:80px"></label>
+    return `<label style="font-size:.74rem;color:var(--muted)">Sesiones<br><input id="${prefix}Ses" type="number" min="2" max="60" oninput="PanelPackageRecommendations.autoValue('${prefix}')" value="${r.abierto ? '' : h(r.sesiones || '')}" ${r.abierto ? 'disabled' : ''} style="${FS};width:80px"></label>
       <label style="font-size:.74rem;color:var(--muted)">Forma de pago<br><select id="${prefix}Modo" ${r.abierto ? 'disabled' : ''} onchange="PanelPackageRecommendations.syncFields('${prefix}')" style="${FS}">${modeOptions(r.modo)}</select></label>
       <label style="font-size:.74rem;color:var(--muted)"><span id="${prefix}ValLabel">${r.modo === 'PAGO_POR_SESION' ? 'Valor por sesión' : 'Valor total'}</span><br><input id="${prefix}Val" inputmode="numeric" value="${r.valor ? h(money(r.valor)) : ''}" style="${FS};width:120px"></label>
       <label style="font-size:.78rem;display:flex;gap:5px;align-items:center;flex-basis:100%"><input id="${prefix}Abierto" type="checkbox" ${r.abierto ? 'checked' : ''} onchange="PanelPackageRecommendations.syncFields('${prefix}')"> Sin número fijo de sesiones</label>`;
+  }
+  // En readaptación el valor se calcula solo: sesiones × $50.000.
+  function autoValue(prefix) {
+    if (!_preset || _preset.tipo !== 'READAPTACION' || $(prefix + 'Modo')?.value === 'PAGO_POR_SESION') return;
+    const ses = parseInt($(prefix + 'Ses').value || '0', 10) || 0;
+    if (ses >= 2 && $(prefix + 'Val')) $(prefix + 'Val').value = money(ses * VALOR_SESION_PLAN);
   }
   function syncFields(prefix) {
     const abierto = $(prefix + 'Abierto').checked, modo = $(prefix + 'Modo');
@@ -96,8 +120,10 @@
     const id = h(c.id);
     if (r && r.estado === 'CREADO') return box(`<b style="font-size:.84rem">📦 Paquete creado</b><div style="font-size:.8rem;margin-top:4px">${h(describe(r))}</div>`);
     if (_form === 'rec:' + c.id) {
-      const v = r || { sesiones: '', modo: 'MITAD_Y_MITAD', valor: 0, abierto: false };
-      return box(`<b style="font-size:.84rem">📦 Recomendar paquete</b>
+      const v = _preset || r || { sesiones: '', modo: 'MITAD_Y_MITAD', valor: 0, abierto: false };
+      const tipo = v.tipo || '';
+      const subBtns = tipo === 'DESCARGAS' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[['DESC_CUELLO', '3 cuello y espalda · paga $122.500'], ['DESC_COMPLETA', '3 completas · paga $217.000'], ['CLUB', 'Club · $75.000 al mes']].map(([k, t]) => `<button type="button" class="btn btn-sm ${v.subtipo === PRESETS[k].subtipo ? 'btn-teal' : 'btn-ghost'}" onclick="PanelPackageRecommendations.pickResult('${id}','${k}')">${t}</button>`).join('')}</div>` : '';
+      return box(`<b style="font-size:.84rem">${tipo ? h(TIPOS[tipo]) : '📦 Recomendar paquete'}</b>${subBtns}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">${fieldsHtml('pr', v)}
         <textarea id="prNota" rows="2" maxlength="300" placeholder="Nota para Michelle (opcional)" style="${FS};flex-basis:100%;resize:vertical">${h(v.nota || '')}</textarea></div>
         <div style="font-size:.74rem;color:var(--muted);margin-top:6px">Si prefieres contarle por WhatsApp, deja todo vacío: Michelle completa los datos.</div>
@@ -108,23 +134,33 @@
         <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',false)">Cancelar</button></div>`);
     }
     if (r && r.estado === 'PENDIENTE') return box(`<b style="font-size:.84rem">📦 Paquete recomendado · Michelle lo tiene en Hoy</b><div style="font-size:.8rem;margin:4px 0 8px">${h(describe(r))}${r.nota ? '<br>📝 ' + h(r.nota) : ''}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${michellePhone() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.notifyMichelle('${id}','texto')">💬 WhatsApp</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.notifyMichelle('${id}','voz')">🎤 Nota de voz</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',true)">Cambiar</button></div>`);
+    if (/valoraci/i.test(c.servicio || '')) return box(`<b style="font-size:.84rem">🩺 Resultado de la valoración</b>${r ? '<div style="font-size:.78rem;color:var(--muted);margin-top:2px">El paciente no tomó lo recomendado. Puedes marcar otra opción.</div>' : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.pickResult('${id}','READAPTACION')">${TIPOS.READAPTACION}</button>
+      <button type="button" class="btn btn-sm" style="background:#2563eb;color:#fff" onclick="PanelPackageRecommendations.pickResult('${id}','DESC_CUELLO')">${TIPOS.DESCARGAS}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.pickResult('${id}','CONTROL')">${TIPOS.CONTROL}</button></div>`);
     return box(`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:.8rem;color:var(--muted)">${r ? 'El paciente no tomó el paquete recomendado.' : '¿Necesita más sesiones? Michelle se encarga del paquete y los abonos.'}</span><button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',true)">📦 Recomendar paquete</button></div>`);
   }
   function refreshDetail(citaId) { const b = $('prBox'), c = citaById(citaId); if (b && c) b.outerHTML = detailHtml(c); }
-  function openRecommend(citaId, on) { _editPhone = false; _form = on ? 'rec:' + citaId : ''; refreshDetail(citaId); }
+  function openRecommend(citaId, on) { _editPhone = false; _preset = null; _form = on ? 'rec:' + citaId : ''; refreshDetail(citaId); }
+  function pickResult(citaId, key) {
+    const p = PRESETS[key]; if (!p) return;
+    _editPhone = false; _preset = { ...p }; _form = 'rec:' + citaId; refreshDetail(citaId);
+    if (p.abierto && $('prAbierto')) { $('prAbierto').checked = true; syncFields('pr'); }
+  }
   function saveRecommendation(citaId, how) {
     const c = citaById(citaId); if (!c) return;
     const f = readFields('pr');
     if (!f.abierto && f.sesiones === 1) { notify('Un paquete tiene mínimo 2 sesiones', 'err'); return; }
-    if (!how && !f.abierto && !f.sesiones) { notify('Escribe las sesiones, o envíaselo a Michelle por WhatsApp', 'err'); return; }
+    if (!how && !f.abierto && !f.sesiones && !(_preset && _preset.abierto)) { notify('Escribe las sesiones, o envíaselo a Michelle por WhatsApp', 'err'); return; }
     if ($('prTel') && (how || $('prTel').value.trim())) {
       const tel = digits($('prTel').value);
       if (!/^3\d{9}$/.test(tel)) { notify('Escribe el celular de Michelle (10 números)', 'err'); return; }
       kvSet(PHONE_KEY, tel);
       _editPhone = false;
     }
-    put({ ...f, citaId: String(c.id), paciente: c.nombre || '', telefono: digits(c.telefono), servicio: c.servicio || '', fecha: normDate(c.fecha), nota: $('prNota').value.trim(), estado: 'PENDIENTE', por: actor(), at: new Date().toISOString() });
-    _form = '';
+    const tp = _preset ? { tipo: _preset.tipo, subtipo: _preset.subtipo || '' } : {};
+    put({ ...f, ...tp, citaId: String(c.id), paciente: c.nombre || '', telefono: digits(c.telefono), servicio: c.servicio || '', fecha: normDate(c.fecha), nota: $('prNota').value.trim(), estado: 'PENDIENTE', por: actor(), at: new Date().toISOString() });
+    _form = ''; _preset = null;
     refreshDetail(citaId); refresh();
     if (how) notifyMichelle(citaId, how);
     notify('Listo: Michelle lo verá en Hoy, en "Paquetes por cerrar"');
@@ -143,13 +179,49 @@
   function waUrl(r) {
     if (String(r.telefono || '').length !== 10) return '';
     const first = String(r.paciente || '').trim().split(/\s+/)[0];
+    if (r.subtipo === 'CLUB') return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Como hablamos en tu valoración, este es el link para inscribirte al Club: tu descarga de cuello y espalda cada mes por $75.000, con cobro automático y masaje de pies o facial de regalo en cada visita. ${CLUB_LINK} ¿Te ayudo a agendar tu primera cita?`)}`;
+    if (r.tipo === 'CONTROL') return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 ¿Agendamos tu próxima cita? Tengo estos horarios disponibles:`)}`;
     const plan = r.abierto ? 'continuar tu tratamiento por sesiones' : (r.sesiones ? `un paquete de ${r.sesiones} sesiones` : 'un paquete de sesiones');
     const val = r.valor ? ` El valor es ${money(r.valor)}${r.modo === 'PAGO_POR_SESION' ? ' por sesión' : ''}.` : '';
     return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Según tu atención, te recomendamos ${plan}.${val} ¿Te ayudo a agendar tus sesiones?`)}`;
   }
+  // Seguimiento de Michelle (Jessica, 15 dic 2026): 24 h, 3 días y al día 7 pasa a Reactivación.
+  const DAY = 86400000;
+  function daysSince(r) { const t = Date.parse(r.at || ''); return isNaN(t) ? 0 : Math.floor((Date.now() - t) / DAY); }
+  function segStep(r) {
+    const d = daysSince(r), sent = Array.isArray(r.seg) ? r.seg.length : 0;
+    if (d >= 7) return { n: 3, due: true, label: 'Día 7 sin compra: ofrecer descarga suelta y pasar a Reactivación' };
+    if (sent === 0) return { n: 1, due: d >= 1, label: d >= 1 ? 'Toca seguimiento 1 (24 horas)' : 'Seguimiento 1 mañana' };
+    if (sent === 1) return { n: 2, due: d >= 3, label: d >= 3 ? 'Toca seguimiento 2 (día 3)' : 'Seguimiento 2 el día 3' };
+    return { n: 0, due: false, label: 'Ya se le escribió 2 veces: esperar al día 7' };
+  }
+  function limitDate(r) { const t = Date.parse(r.at || ''); return isNaN(t) ? '' : fmtDate(new Date(t + 7 * DAY).toISOString().slice(0, 10)); }
+  function followText(r, n) {
+    const first = String(r.paciente || '').trim().split(/\s+/)[0];
+    const what = r.subtipo === 'CLUB' ? 'el Club de descargas' : r.tipo === 'CONTROL' ? 'tu próxima cita' : 'el plan que te recomendamos en tu valoración';
+    if (n === 3) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Si por ahora no puedes empezar ${what}, te podemos agendar una descarga para que sigas cuidándote. ¿Qué día te sirve?`;
+    if (n === 2) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Te recuerdo que ${what} con la valoración abonada está disponible hasta el ${limitDate(r)}. ¿Te reservo un espacio esta semana?`;
+    return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 ¿Pudiste revisar ${what}? Te guardo el abono de la valoración hasta el ${limitDate(r)}. ¿Te ayudo a agendar?`;
+  }
+  function followUrl(r, n) { return String(r.telefono || '').length === 10 ? `https://wa.me/57${r.telefono}?text=${encodeURIComponent(followText(r, n))}` : ''; }
+  function markFollow(citaId) {
+    const r = get(citaId); if (!r) return;
+    const seg = Array.isArray(r.seg) ? r.seg.slice() : [];
+    seg.push({ at: new Date().toISOString(), por: actor() });
+    put({ ...r, seg }); refresh(); notify('Seguimiento registrado');
+  }
+  function toReactivation(citaId) {
+    const r = get(citaId); if (!r) return;
+    if (!confirm(`¿Pasar a ${r.paciente} a Reactivación en Gestión comercial? Sale de "Paquetes por cerrar".`)) return;
+    try {
+      global.PanelCommercialSales?.importMany?.([{ patientName: r.paciente, phone: r.telefono, status: 'Reactivación', origin: 'WhatsApp', responsible: 'Michelle', capturedBy: 'Michelle', firstContact: today(), followUpAt: new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10) + 'T11:00', service: r.servicio || 'Valoración', nextAction: 'Ofrecer descarga suelta o Club. Agendó: Paciente activo.', notes: 'Valoración del ' + (r.fecha || '') + ' sin compra en 7 días. Recomendado: ' + describe(r) }]);
+    } catch (_) {}
+    put({ ...r, estado: 'NO_TOMO', motivo: 'REACTIVACION', cerradoPor: actor(), cerradoAt: new Date().toISOString() });
+    refresh(); notify('Pasó a Reactivación');
+  }
   function methodSelect(id) { return `<select id="${id}" style="${FS}">${METHODS.map(m => `<option>${m}</option>`).join('')}</select>`; }
   function recRow(r) {
-    const id = h(r.citaId), wa = waUrl(r);
+    const id = h(r.citaId), wa = waUrl(r), st = segStep(r), fu = st.due ? followUrl(r, st.n) : '', segs = Array.isArray(r.seg) ? r.seg.length : 0;
     let form = '';
     if (_form === 'new:' + r.citaId) {
       const fut = futureCitas(r);
@@ -161,9 +233,11 @@
         <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openForm('')">Cancelar</button></div>`;
     }
     return `<div class="rx-row" style="flex-wrap:wrap"><div class="rx-main"><strong>${h(r.paciente)}</strong><span class="rx-muted">${h(describe(r))}</span>
-      <span class="rx-muted">Recomendado por ${h(r.por)} · cita del ${h(fmtDate(r.fecha))}</span>${r.nota ? `<span style="font-size:.8rem">📝 ${h(r.nota)}</span>` : ''}</div>
+      <span class="rx-muted">Recomendado por ${h(r.por)} · cita del ${h(fmtDate(r.fecha))}</span>${r.nota ? `<span style="font-size:.8rem">📝 ${h(r.nota)}</span>` : ''}
+      <span style="font-size:.8rem;font-weight:700;color:${st.due ? '#b45309' : 'var(--muted)'}">📲 ${h(st.label)}${segs ? ` · escrito ${segs} ${segs === 1 ? 'vez' : 'veces'}` : ''}</span>
+      ${st.due ? `<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${fu ? `<a class="btn btn-sm rx-wa" href="${h(fu)}" target="_blank" rel="noopener" onclick="${st.n === 3 ? '' : `setTimeout(()=>PanelPackageRecommendations.markFollow('${id}'),300)`}">WhatsApp de seguimiento</a>` : ''}${st.n === 3 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.toReactivation('${id}')">Pasar a Reactivación</button>` : `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.markFollow('${id}')">Ya le escribí</button>`}</span>` : ''}</div>
       <div class="rx-actions">${wa ? `<a class="btn btn-sm rx-wa" href="${h(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-      <button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('new:${id}')">Aceptó: crear paquete</button>
+      ${r.subtipo === 'CLUB' || r.tipo === 'CONTROL' ? `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.markDone('${id}')">${r.subtipo === 'CLUB' ? 'Se inscribió al Club' : 'Ya quedó agendado'}</button>` : `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('new:${id}')">Aceptó: crear paquete</button>`}
       <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.decline('${id}')">No lo tomó</button></div>${form}</div>`;
   }
   function balanceRow(x) {
@@ -182,14 +256,28 @@
     return `<details class="daily-group" id="packageRecBox" ${open || recs.length ? 'open' : ''}>
       <summary><span>📦 Paquetes por cerrar y abonos</span><strong>${recs.length + bal.length}</strong></summary>
       <div class="daily-group-body">
-        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:.84rem">Recomendados en la atención (${recs.length})</b><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.sync(true)">Actualizar</button></div>
-        ${recs.length ? recs.map(recRow).join('') : '<div class="daily-empty">No hay paquetes por cerrar.</div>'}
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:.84rem">Recomendados en la atención (${recs.length})${recs.filter(r => segStep(r).due).length ? ` · <span style="color:#b45309">${recs.filter(r => segStep(r).due).length} seguimientos para hoy</span>` : ''}</b><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.sync(true)">Actualizar</button></div>
+        ${monthSummary()}
+        ${recs.length ? recs.slice().sort((a, b) => (segStep(b).due - segStep(a).due) || String(a.at || '').localeCompare(String(b.at || ''))).map(recRow).join('') : '<div class="daily-empty">No hay paquetes por cerrar.</div>'}
         <b style="font-size:.84rem;display:block;margin-top:14px">Paquetes con saldo (${bal.length})</b>
         ${bal.length ? bal.map(balanceRow).join('') : '<div class="daily-empty">Ningún paquete tiene saldo pendiente.</div>'}
       </div></details>`;
   }
   function refresh() { const b = $('packageRecBox'); if (b) b.outerHTML = renderSection(b.open); }
   function openForm(key) { _form = key; refresh(); }
+  function markDone(citaId) {
+    const r = get(citaId); if (!r) return;
+    put({ ...r, estado: 'CREADO', cerradoPor: actor(), cerradoAt: new Date().toISOString() });
+    refresh(); notify(r.subtipo === 'CLUB' ? 'Socio del Club registrado' : 'Listo');
+  }
+  // Resumen del mes: cuántas valoraciones de cada tipo y cuántas compraron.
+  function monthSummary() {
+    const m = today().slice(0, 7), recs = all().filter(r => r.tipo && String(r.fecha || r.at || '').slice(0, 7) === m);
+    if (!recs.length) return '';
+    return '<div style="font-size:.78rem;color:var(--muted);margin:4px 0 8px">Valoraciones de este mes: ' + Object.keys(TIPOS).map(t => {
+      const g = recs.filter(r => r.tipo === t); return `${TIPOS[t]} ${g.length} (${g.filter(r => r.estado === 'CREADO').length} compraron)`;
+    }).join(' · ') + '</div>';
+  }
   function decline(citaId) {
     const r = get(citaId); if (!r || !confirm(`¿${r.paciente} no tomó el paquete? Sale de la lista.`)) return;
     put({ ...r, estado: 'NO_TOMO', cerradoPor: actor(), cerradoAt: new Date().toISOString() });
@@ -262,5 +350,5 @@
   document.addEventListener('visibilitychange', autoSync);
   setInterval(autoSync, 30000);
 
-  global.PanelPackageRecommendations = Object.freeze({ get, all, pending, withBalance, detailHtml, openRecommend, saveRecommendation, notifyMichelle, editPhone, syncFields, renderSection, refresh, openForm, decline, sync, autoSync, createPackage, savePayment });
+  global.PanelPackageRecommendations = Object.freeze({ markFollow, toReactivation, segStep, get, all, pending, withBalance, detailHtml, openRecommend, pickResult, autoValue, markDone, monthSummary, saveRecommendation, notifyMichelle, editPhone, syncFields, renderSection, refresh, openForm, decline, sync, autoSync, createPackage, savePayment });
 })(window);
