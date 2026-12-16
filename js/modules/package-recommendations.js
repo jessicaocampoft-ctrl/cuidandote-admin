@@ -21,7 +21,7 @@
   const PRESETS = {
     READAPTACION: { tipo: 'READAPTACION', sesiones: 8, modo: 'MITAD_Y_MITAD', valor: 8 * VALOR_SESION_PLAN, abierto: false, nota: '' },
     DESC_CUELLO: { tipo: 'DESCARGAS', subtipo: 'PLAN3_CUELLO', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 225000 * 0.9 - VALORACION, abierto: false, nota: 'Plan 3 descargas de cuello y espalda: $225.000 con 10% de descuento ($202.500) y la valoración de $80.000 abonada = $122.500. Las 3 descargas se usan en las próximas 2 semanas.' },
-    DESC_COMPLETA: { tipo: 'DESCARGAS', subtipo: 'PLAN3_COMPLETA', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 330000 - VALORACION, abierto: false, nota: 'Plan 3 descargas completas ($330.000) con la valoración de $80.000 abonada. Válido si lo compra en 7 días. Usar en 6 semanas.' },
+    DESC_COMPLETA: { tipo: 'DESCARGAS', subtipo: 'PLAN3_COMPLETA', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 330000 * 0.9 - VALORACION, abierto: false, nota: 'Plan 3 descargas completas: $330.000 con 10% de descuento ($297.000) y la valoración de $80.000 abonada = $217.000. Las 3 descargas se usan en las próximas 2 semanas.' },
     CLUB: { tipo: 'DESCARGAS', subtipo: 'CLUB', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 75000, abierto: true, nota: 'Club cuello y espalda $75.000 al mes, cobro automático. Link: ' + CLUB_LINK },
     CONTROL: { tipo: 'CONTROL', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 75000, abierto: true, nota: 'Agendar descarga suelta o control con fecha.' }
   };
@@ -122,7 +122,7 @@
     if (_form === 'rec:' + c.id) {
       const v = _preset || r || { sesiones: '', modo: 'MITAD_Y_MITAD', valor: 0, abierto: false };
       const tipo = v.tipo || '';
-      const subBtns = tipo === 'DESCARGAS' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[['DESC_CUELLO', '3 cuello y espalda · paga $122.500'], ['DESC_COMPLETA', '3 completas · paga $250.000'], ['CLUB', 'Club · $75.000 al mes']].map(([k, t]) => `<button type="button" class="btn btn-sm ${v.subtipo === PRESETS[k].subtipo ? 'btn-teal' : 'btn-ghost'}" onclick="PanelPackageRecommendations.pickResult('${id}','${k}')">${t}</button>`).join('')}</div>` : '';
+      const subBtns = tipo === 'DESCARGAS' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[['DESC_CUELLO', '3 cuello y espalda · paga $122.500'], ['DESC_COMPLETA', '3 completas · paga $217.000'], ['CLUB', 'Club · $75.000 al mes']].map(([k, t]) => `<button type="button" class="btn btn-sm ${v.subtipo === PRESETS[k].subtipo ? 'btn-teal' : 'btn-ghost'}" onclick="PanelPackageRecommendations.pickResult('${id}','${k}')">${t}</button>`).join('')}</div>` : '';
       return box(`<b style="font-size:.84rem">${tipo ? h(TIPOS[tipo]) : '📦 Recomendar paquete'}</b>${subBtns}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">${fieldsHtml('pr', v)}
         <textarea id="prNota" rows="2" maxlength="300" placeholder="Nota para Michelle (opcional)" style="${FS};flex-basis:100%;resize:vertical">${h(v.nota || '')}</textarea></div>
