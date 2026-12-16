@@ -42,21 +42,39 @@ function kvRemove(key) {
   _kvFlushTimer = setTimeout(_flushKV, 2000);
 }
 
+// El servidor recibe los cambios por URL: se mandan en grupos pequeños para no pasar el límite de largo.
+const KV_URL_MAX = 6000;
+function _kvChunks(batch) {
+  const chunks = [];
+  let cur = {}, size = 0;
+  Object.entries(batch).forEach(([k, v]) => {
+    const add = encodeURIComponent(JSON.stringify({ [k]: v })).length;
+    if (size && size + add > KV_URL_MAX) { chunks.push(cur); cur = {}; size = 0; }
+    cur[k] = v; size += add;
+  });
+  if (size) chunks.push(cur);
+  return chunks;
+}
+
 async function _flushKV() {
   _kvFlushTimer = null;
   if (!Object.keys(_kvDirty).length) return true;
   const batch = { ..._kvDirty };
   _kvDirty = {};
-  try {
-    const response = await fetch(`${APPS_SCRIPT_URL}?action=setAdminKV&token=${encodeURIComponent(TOKEN)}&data=${encodeURIComponent(JSON.stringify(batch))}`);
-    const result = await response.json().catch(() => null);
-    if (!response.ok || result?.ok === false) throw new Error(result?.error || 'No se pudo sincronizar el cambio');
-    return true;
-  } catch(e) {
-    Object.assign(_kvDirty, batch);
-    _kvFlushTimer = setTimeout(_flushKV, 5000);
-    return false;
+  const chunks = _kvChunks(batch);
+  for (let i = 0; i < chunks.length; i++) {
+    try {
+      const response = await fetch(`${APPS_SCRIPT_URL}?action=setAdminKV&token=${encodeURIComponent(TOKEN)}&data=${encodeURIComponent(JSON.stringify(chunks[i]))}`);
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.ok === false) throw new Error(result?.error || 'No se pudo sincronizar el cambio');
+    } catch(e) {
+      chunks.slice(i).forEach(c => Object.entries(c).forEach(([k, v]) => { if (!(k in _kvDirty)) _kvDirty[k] = v; }));
+      clearTimeout(_kvFlushTimer);
+      _kvFlushTimer = setTimeout(_flushKV, 5000);
+      return false;
+    }
   }
+  return true;
 }
 
 // Garantiza que leads y checklist pendientes se guarden aunque el navegador cierre
@@ -64,7 +82,7 @@ window.addEventListener('beforeunload', () => {
   if (!Object.keys(_kvDirty).length) return;
   const batch = { ..._kvDirty };
   _kvDirty = {};
-  fetch(`${APPS_SCRIPT_URL}?action=setAdminKV&token=${encodeURIComponent(TOKEN)}&data=${encodeURIComponent(JSON.stringify(batch))}`, { keepalive: true });
+  _kvChunks(batch).forEach(c => fetch(`${APPS_SCRIPT_URL}?action=setAdminKV&token=${encodeURIComponent(TOKEN)}&data=${encodeURIComponent(JSON.stringify(c))}`, { keepalive: true }));
 });
 
 global.PanelStorage = Object.freeze({
