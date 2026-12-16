@@ -166,7 +166,7 @@ function _initSidebarManagementModule() {
   const existing = document.querySelector('script[data-panel-sidebar-management]');
   if (existing) { existing.addEventListener('load', start, { once:true }); return; }
   const script = document.createElement('script');
-  script.src = 'js/modules/sidebar-management.js?v=20261118-commercial-commissions';
+  script.src = 'js/modules/sidebar-management.js?v=20261216-menu-6';
   script.dataset.panelSidebarManagement = '1';
   script.addEventListener('load', start, { once:true });
   script.addEventListener('error', () => console.warn('No se pudo cargar la navegación organizada'), { once:true });

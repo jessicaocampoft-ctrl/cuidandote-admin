@@ -4,7 +4,8 @@
 
   // Este primer nivel queda reservado para las cuatro entradas que Jessica
   // usa durante la jornada. El resto se organiza debajo de Gestión avanzada.
-  const PRIMARY_IDS = ['sb-dashboard','sb-calendario','sb-mensajes','sb-equipo','sb-agenda-tablet','sb-entrenamiento'];
+  // Jessica (15 dic 2026): plataforma lo más fácil posible: solo 6 módulos a la vista.
+  const PRIMARY_IDS = ['sb-dashboard','sb-calendario','sb-pagos','sb-paquetes','sb-pacientes','sb-comercial'];
   const LEGACY_HIDDEN_IDS = [
     // Recordatorios ya vive dentro de Seguimiento. Centro de acciones es una
     // versión anterior del control diario y se conserva oculto para evitar
@@ -14,11 +15,12 @@
     'sb-codigos'
   ];
   const GROUPS = [
-    { id:'daily', label:'Operación diaria', items:['sb-seguimiento','sb-pagos','sb-pacientes','sb-nueva','sb-agenda','sb-tareas'] },
+    { id:'daily', label:'Operación diaria', items:['sb-nueva','sb-seguimiento','sb-tareas','sb-mensajes','sb-agenda'] },
     { id:'operations', label:'Agenda y disponibilidad', items:['sb-bloquear','sb-horariospublicos','sb-espera'] },
     { id:'followup', label:'Seguimiento y comunicación', items:['sb-guioneswa','sb-recuperacion'] },
     { id:'finance', label:'Finanzas y resultados', items:['sb-finanzas','sb-inteligencia','sb-guiakpis','sb-presupuesto'] },
-    { id:'commercial', label:'Comercial', items:['sb-comercial','sb-comisiones','sb-redes','sb-paquetes','sb-empresas'] },
+    { id:'commercial', label:'Comercial', items:['sb-comisiones','sb-redes','sb-empresas'] },
+    { id:'team', label:'Equipo y servicios', items:['sb-equipo','sb-agenda-tablet','sb-entrenamiento'] },
     { id:'advanced', label:'Administración avanzada', items:['sb-basedatos','sb-automatizaciones'] },
     { id:'tools', label:'Herramientas clínicas', items:['sb-pasaporte','sb-evaluacion','sb-evalexpress'] }
   ];
@@ -119,6 +121,7 @@
       if (el.parentElement !== primary) primary.appendChild(el);
     });
     _setSimpleLabel('sb-dashboard','Hoy');
+    _setSimpleLabel('sb-calendario','Agenda');
     return primary;
   }
 
@@ -141,14 +144,14 @@
     toggle.setAttribute('aria-controls','sbManagementPanel');
     toggle.setAttribute('aria-expanded', String(sidebar.classList.contains('tools-open')));
     const label = toggle.querySelector('span');
-    if (label) label.textContent = 'Gestión avanzada';
+    if (label) label.textContent = 'Más opciones';
     if (!toggle.dataset.managementBound) {
       toggle.dataset.managementBound = '1';
       toggle.addEventListener('click', () => {
         const open = sidebar.classList.toggle('tools-open');
         toggle.setAttribute('aria-expanded', String(open));
         const txt = toggle.querySelector('span');
-        if (txt) txt.textContent = 'Gestión avanzada';
+        if (txt) txt.textContent = 'Más opciones';
       });
     }
     if (toggle.previousElementSibling !== primary) primary.insertAdjacentElement('afterend', toggle);
