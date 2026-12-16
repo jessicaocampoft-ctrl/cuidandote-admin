@@ -78,8 +78,10 @@
     if (saved) return saved;
     // Una sugerencia solo se preselecciona cuando la cita ya pasó, para no
     // marcar como atendida una cita que todavía no ocurre.
+    // Si no hay sugerencia, Jessica, que atiende por defecto.
     const s = suggestionFor(c);
-    return s && hasStarted(c) ? s.profesionalId : '';
+    if (!hasStarted(c)) return '';
+    return s ? s.profesionalId : (c._proDefecto ? String(c.profesionalId) : '');
   }
   function hasStarted(c) {
     const date = String(c.fecha || '').slice(0, 10);
@@ -142,6 +144,7 @@
     let note = '';
     if (done) note = '<span class="pc-ok">✓ Listo</span>';
     else if (suggestion && !Object.prototype.hasOwnProperty.call(_choices, c.id)) note = `<span class="pc-hint">Sugerido: ${escHtml(String(suggestion.nombre || '').split(/\s+/)[0])} (${suggestion.fuente === 'tablet' ? 'agenda de la tablet' : 'dato de la cita'})${hasStarted(c) ? '' : ' · se marca cuando pase la hora'}</span>`;
+    else if (c._proDefecto && choice === String(c.profesionalId) && !Object.prototype.hasOwnProperty.call(_choices, c.id)) note = '<span class="pc-hint">Por defecto: Jessica. Cámbiala si la atendió otra persona.</span>';
     else if (!choice) note = '<span class="pc-hint warn">Sin asignar</span>';
     return `<div class="pc-row${done ? ' done' : ''}">
       <strong class="pc-hour">${escHtml(c.hora || '—')}</strong>

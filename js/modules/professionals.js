@@ -26,6 +26,23 @@
     const idx = list().findIndex(p => String(p.id) === String(id));
     return PALETTE[(idx < 0 ? 0 : idx) % PALETTE.length];
   }
+  // Jessica atiende por defecto: toda cita sin profesional se muestra como suya
+  // hasta que alguien la cambie (al agendar, al editarla o en el cierre del día).
+  // Es solo de pantalla: se guarda cuando se confirma en alguno de esos lugares.
+  function defaultPro() { return list().find(p => /jessica/.test(plain(p.nombre))) || null; }
+  function defaultId() { const p = defaultPro(); return p ? String(p.id) : ''; }
+  function applyDefault() {
+    const p = defaultPro();
+    let citas = [];
+    try { citas = (allData && allData.citas) || []; } catch (_) {}
+    if (!p) return 0;
+    let n = 0;
+    citas.forEach(c => {
+      if (!c || c._esEvento || c.profesionalId) return;
+      c.profesionalId = String(p.id); c.profesional = p.nombre; c._proDefecto = true; n++;
+    });
+    return n;
+  }
   function firstName(id) { const p = byId(id); return p ? String(p.nombre).split(/\s+/)[0] : ''; }
 
   // Mensaje de error si esa profesional no puede atender ese servicio.
@@ -89,7 +106,7 @@
     fillAgendaFilter();
     ['ncAtendidoPor', 'editAtendidoPor'].forEach(id => {
       const el = document.getElementById(id);
-      if (el && el.options.length <= 1) fillSelect(el, el.value, 'Sin asignar por ahora');
+      if (el && el.options.length <= 1) fillSelect(el, el.value || (id === 'ncAtendidoPor' ? defaultId() : ''), 'Sin asignar por ahora');
     });
   }
 
@@ -113,5 +130,13 @@
     if (ready || tries > 120) clearInterval(waitForData);
   }, 1000);
 
-  global.PanelProfessionals = Object.freeze({ list, byId, color, firstName, validate, fillSelect, fillAgendaFilter, filterAppointments, chip, assign, refreshControls, NONE });
+  // Cada vez que llegan datos nuevos del servidor, las citas sin profesional
+  // vuelven sin ella: se les pone a Jessica y se redibuja lo que está a la vista.
+  setInterval(() => {
+    if (!applyDefault()) return;
+    try { if (typeof renderAgenda === 'function' && document.getElementById('vAgenda')?.offsetParent) renderAgenda(); } catch (_) {}
+    try { global.PanelDailyControl?.renderDailyControl?.(); } catch (_) {}
+  }, 1000);
+
+  global.PanelProfessionals = Object.freeze({ list, byId, defaultId, applyDefault, color, firstName, validate, fillSelect, fillAgendaFilter, filterAppointments, chip, assign, refreshControls, NONE });
 })(window);

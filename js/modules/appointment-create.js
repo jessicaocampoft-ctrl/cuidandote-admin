@@ -852,7 +852,7 @@ function clearNuevaCita() {
   if (packageChoices) packageChoices.innerHTML = '';
   document.getElementById('ncMod').value='Presencial';
   const atendidoPor = document.getElementById('ncAtendidoPor');
-  if (atendidoPor) atendidoPor.value = '';
+  if (atendidoPor) atendidoPor.value = global.PanelProfessionals?.defaultId?.() || '';
   global.PanelPatientOrigin?.reset?.('nc');
   global.PanelReferralPayments?.resetNew?.();
   global.PanelGiftVouchers?.resetBooking?.();
