@@ -136,6 +136,7 @@ function refreshPackageLinkForPatient() {
     return Number(conteo.available ?? (Number(p.sesiones || 0) - Number(p.consumidas || 0))) > 0;
   });
   if (usable.length === 1 && !document.getElementById('ncNewPackage')?.checked) selectPackageForAppointment(usable[0].id);
+  global.PanelGiftVouchers?.refreshForBooking?.();
 }
 
 // Paquete nuevo desde "Nueva cita": se crea al guardar la cita y esta cita
@@ -249,6 +250,7 @@ function selectPackageForAppointment(id) {
   const link = document.getElementById('ncPackageLink');
   if (!link) return;
   link.value = id || '';
+  if (id && global.PanelGiftVouchers?.selectedForBooking?.()) global.PanelGiftVouchers.selectForBooking('');
   document.querySelectorAll('#ncPackageChoices .package-link-option').forEach(button => {
     const selected = button.dataset.packageId === link.value;
     button.classList.toggle('selected', selected);
@@ -373,7 +375,8 @@ async function submitAdminBookingMulti() {
     gimnasioData = { gimnasio:gymSel, descuentoCliente:fmtPeso(descuento), comisionGym:fmtPeso(comision), ingresoReal:fmtPeso(ingresoReal), margenPct:margen+'%' };
   }
 
-  const newPackage = isCourtesy ? null : _newPackageData();
+  const giftVoucher = isCourtesy ? null : (global.PanelGiftVouchers?.selectedForBooking?.() || null);
+  const newPackage = (isCourtesy || giftVoucher) ? null : _newPackageData();
   if (newPackage) {
     if (!(newPackage.sesiones >= 2) || !(newPackage.valor > 0)) { toast('Completa las sesiones y el valor del paquete nuevo', 'err'); restoreSubmitButton(); return; }
     if (newPackage.modo === 'PAQUETE_COMPLETO' && newPackage.abono > newPackage.valor) { toast('El abono no puede superar el valor del paquete', 'err'); restoreSubmitButton(); return; }
@@ -386,10 +389,11 @@ async function submitAdminBookingMulti() {
     priceP:    isCourtesy ? '$0' : (getPrecioFinal() || 'A convenir'),
     priceD:    isCourtesy ? '$0' : (getPrecioFinal() || 'A convenir'),
     address:   document.getElementById('ncAddress').value.trim(),
-    notes:     document.getElementById('ncNotes').value.trim(),
-    notaAdmin: _buildAdminNote(),
+    // Con bono regalo, la nota llega a la descripción del evento en Google Calendar.
+    notes:     giftVoucher ? global.PanelGiftVouchers.bookingNotes(giftVoucher, document.getElementById('ncNotes').value.trim()) : document.getElementById('ncNotes').value.trim(),
+    notaAdmin: [_buildAdminNote(), giftVoucher ? `[BONO REGALO ${giftVoucher.id} · DE ${giftVoucher.comprador?.nombre || ''}]` : ''].filter(Boolean).join(' '),
     canal:     document.getElementById('nuevaCitaCanal').value || 'Directo',
-    packageId: isCourtesy ? '' : (document.getElementById('ncPackageLink')?.value || ''),
+    packageId: (isCourtesy || giftVoucher) ? '' : (document.getElementById('ncPackageLink')?.value || ''),
     profesionalId: proId,
     ...gimnasioData
   };
@@ -449,6 +453,7 @@ async function submitAdminBookingMulti() {
       if (referido.value && creadas === 1 && d.id) global.PanelReferralPayments.put(d.id, referido.value);
       const creada = (allData.citas || []).find(c => String(c.id) === String(d.id));
       if (data.packageId && creada) global.PanelPackages?.reserveSessionForAppointment?.(creada);
+      if (giftVoucher && d.id) { const g = global.PanelGiftVouchers.use(giftVoucher.id, creada || { id: d.id, fecha: data.date, hora: data.time }); if (!g.ok) avisosProfesional.push(g.error); }
     } catch(e) {
       errores++;
       erroresDetalle.push(e && e.message ? e.message : 'Error de conexión con el servidor.');
@@ -850,6 +855,7 @@ function clearNuevaCita() {
   if (atendidoPor) atendidoPor.value = '';
   global.PanelPatientOrigin?.reset?.('nc');
   global.PanelReferralPayments?.resetNew?.();
+  global.PanelGiftVouchers?.resetBooking?.();
   const newPk = document.getElementById('ncNewPackage');
   if (newPk) { newPk.checked = false; ['ncNpValor','ncNpAbono'].forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; delete el.dataset.touched; } }); const s = document.getElementById('ncNpSesiones'); if (s) s.value = '5'; const ab = document.getElementById('ncNpAbierto'); if (ab) ab.checked = false; toggleNewPackage(); }
   _cobrarDesplazamiento = true;

@@ -35,9 +35,11 @@
   function sum(list, from, to) {
     return list.reduce((s, p) => s + entries(p).filter(a => a.fecha >= from && a.fecha <= to).reduce((t, a) => t + a.valor, 0), 0);
   }
-  function received(from, to) { return sum(packages(), from, to); }
+  // Los bonos regalo cuentan el día que se venden (PanelGiftVouchers).
+  const gifts = (from, to) => global.PanelGiftVouchers?.received?.(from, to) || 0;
+  function received(from, to) { return sum(packages(), from, to) + gifts(from, to); }
   // Inicio nunca sumó el precio de los paquetes anteriores: solo suma los nuevos.
-  function receivedForHome(from, to) { return sum(packages().filter(isNew), from, to); }
+  function receivedForHome(from, to) { return sum(packages().filter(isNew), from, to) + gifts(from, to); }
 
   // Función que da el valor de cada cita como ingreso.
   function valuer(opts) {
@@ -46,6 +48,8 @@
       if (isNew(p) ? perSession(p) : (opts?.home || !num(p.precio))) return;
       [...(p.consumoCitas || []), ...(p.reservasCitas || [])].forEach(x => ids.add(String(x.id)));
     });
+    // La cita pagada con un bono regalo ya entró cuando se vendió el bono.
+    (global.PanelGiftVouchers?.coveredIds?.() || []).forEach(id => ids.add(String(id)));
     return c => ids.has(String(c.id)) && normDate(c.fecha) >= START ? 0 : num(c.precio);
   }
 

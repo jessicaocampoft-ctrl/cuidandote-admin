@@ -382,6 +382,8 @@ function getAppointmentFinancialSummary(cita) {
 
   if (started) return {kind:'started', label:'Sesión en curso o finalizada', price, appointmentState};
   if (underReview) return {kind:'under-review', label:'Comprobante en revisión', price};
+  const gift = global.PanelGiftVouchers?.financialSummary?.(cita);
+  if (gift) return gift;
   if (packageRecord?.modalidadPago === 'PAGO_POR_SESION') {
     const session = used?.record?.sesion || Math.min(Number(packageRecord.sesiones || 0), Number(packageRecord.consumidas || 0) + 1);
     const specialPrice = Number(packageRecord.valorPorSesion || price || 0);
