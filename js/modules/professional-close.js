@@ -218,6 +218,27 @@
     </details>`;
   }
 
+  // Historial de horas aceptadas, por colaboradora y mes, en AdminKV
+  // (horas_<nombre>_<AAAA-MM>): [fecha, entrada, salida, horas, ajustada].
+  function hoursKey(nombre, month) { return 'horas_' + plain(nombre).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '_' + month; }
+  function saveAcceptedHours(rec, entrada, salida, horas, estado) {
+    const S = global.PanelStorage;
+    if (!S || typeof S.kvGet !== 'function' || !rec.fecha) return;
+    const key = hoursKey(rec.profesional || 'colaboradora', String(rec.fecha).slice(0, 7));
+    let list = [];
+    try { list = JSON.parse(S.kvGet(key) || '[]'); } catch (_) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    list = list.filter(r => r[0] !== rec.fecha);
+    list.push([rec.fecha, entrada, salida, Math.round((Number(horas) || 0) * 100) / 100, /ajuste/i.test(String(estado || '')) ? 1 : 0]);
+    list.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    S.kvSet(key, JSON.stringify(list));
+  }
+  function acceptedHours(nombre, month) {
+    const S = global.PanelStorage;
+    if (!S || typeof S.kvGet !== 'function') return [];
+    try { const l = JSON.parse(S.kvGet(hoursKey(nombre, month)) || '[]'); return Array.isArray(l) ? l : []; } catch (_) { return []; }
+  }
+
   async function acceptHours(encodedId) {
     const id = dec(encodedId);
     if (_reviewing.has(id)) return;
@@ -228,6 +249,8 @@
       const params = new URLSearchParams({ action: 'reviewDailyHours', token: TOKEN, id, entrada, salida });
       const d = await fetch(`${APPS_SCRIPT_URL}?${params.toString()}`, { cache: 'no-store' }).then(r => r.json());
       if (!d || !d.ok) throw new Error((d && d.error) || 'No se pudieron aceptar las horas');
+      const rec = (_data && Array.isArray(_data.horasPendientes)) ? _data.horasPendientes.find(h => h.id === id) : null;
+      if (rec) saveAcceptedHours(rec, entrada || rec.entrada, salida || rec.salida, d.horas != null ? d.horas : rec.horas, d.estado);
       if (_data && Array.isArray(_data.horasPendientes)) _data.horasPendientes = _data.horasPendientes.filter(h => h.id !== id);
       notify(`${d.estado}: ${String(d.horas).replace('.', ',')} h`);
     } catch (e) {
@@ -434,7 +457,7 @@
   }
 
   global.PanelProfessionalClose = Object.freeze({ payPackageSession, payInstallment,
-    renderSection, renderHoursSection, acceptHours, summary, choose, setDate, save,
+    renderSection, renderHoursSection, acceptHours, acceptedHours, summary, choose, setDate, save,
     reload: () => { _error = ''; return load(true); },
     colorFor, professionals
   });

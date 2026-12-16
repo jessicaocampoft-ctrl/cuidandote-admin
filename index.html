@@ -157,6 +157,11 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-b);min-height
   border-color:var(--primary);box-shadow:0 18px 50px rgba(27,191,176,.18);outline:none
 }
 .team-card-hint{margin-top:7px;color:var(--primary-h);font-size:.78rem;font-weight:700}
+.team-hours{margin-top:8px;border:1px solid var(--border);border-radius:9px;padding:7px 10px;font-size:.8rem;cursor:default}
+.team-hours summary{cursor:pointer}
+.team-hours ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto}
+.team-hours li{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.team-hours li em{color:var(--muted);font-size:.72rem}
 .team-card-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .team-card h3{font-size:1rem;margin-bottom:4px}
 .team-muted{color:var(--muted);font-size:.84rem;line-height:1.45}
@@ -13422,14 +13427,14 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="js/modules/passport.js"></script>
   <script src="js/modules/agenda.js?v=20261212-misma-hora"></script>
   <script src="js/modules/appointment-provider.js?v=20261101-provider-optional"></script>
-  <script src="js/modules/professional-close.js?v=20261213-paquete-rec"></script>
+  <script src="js/modules/professional-close.js?v=20261216-horas-equipo"></script>
   <script src="js/modules/professional-hours.js?v=20261206-horas-diarias"></script>
   <script src="js/modules/professionals.js?v=20261214-referidos"></script>
   <script src="js/modules/reactivation.js?v=20261206-sinpago"></script>
   <script src="js/modules/patient-origin.js?v=20261206-origen2"></script>
   <script src="js/modules/appointment-create.js?v=20261214-referidos"></script>
   <script src="js/modules/appointment-edit.js?v=20261216-pago-auto"></script>
-<script src="js/modules/team.js?v=20261206-profesional-cita"></script>
+<script src="js/modules/team.js?v=20261216-horas-equipo"></script>
   <script src="js/modules/database.js?v=20261103-resilient-booking"></script>
   <script src="js/modules/referrals.js"></script>
 <script src="js/modules/packages.js?v=20261214-carga"></script>

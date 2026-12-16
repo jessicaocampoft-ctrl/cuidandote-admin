@@ -202,6 +202,24 @@ function renderTeamOperations(pros, pendientes, novedades) {
     </div>`;
 }
 
+// Horas que la colaboradora registra en su portal y administración acepta en Hoy.
+function teamHoursBlock(p) {
+  const PC = global.PanelProfessionalClose;
+  if (!PC || typeof PC.acceptedHours !== 'function') return '';
+  const month = today().slice(0, 7);
+  const list = PC.acceptedHours(p.nombre, month);
+  const H = global.PanelProfessionalHours;
+  const h12 = t => (H ? H.hours12(t) : t);
+  const num = n => String(Math.round((Number(n) || 0) * 100) / 100).replace('.', ',');
+  const total = list.reduce((a, r) => a + (Number(r[3]) || 0), 0);
+  const monthName = new Date(month + '-15T12:00:00').toLocaleDateString('es-CO', { month: 'long' });
+  const rows = list.slice().reverse().map(r => `<li><span>${esc(fmtDate(r[0]))}</span><span>${esc(h12(r[1]))} – ${esc(h12(r[2]))}</span><strong>${esc(num(r[3]))} h</strong>${r[4] ? '<em>con ajuste</em>' : ''}</li>`).join('');
+  return `<details class="team-hours" onclick="event.stopPropagation()">
+    <summary><strong>Horas de ${esc(monthName)}:</strong> ${esc(num(total))} h · ${list.length} día${list.length === 1 ? '' : 's'} aceptado${list.length === 1 ? '' : 's'}</summary>
+    ${rows ? `<ul>${rows}</ul>` : '<p class="team-muted">Aún no hay horas aceptadas este mes. Las que ella registre en su portal aparecen en Hoy → "Horas del equipo por aprobar".</p>'}
+  </details>`;
+}
+
 function renderEquipo() {
   const pros = (teamData.profesionales || []).filter(p => (p.estado || '') !== 'Eliminado');
   const assigns = teamData.asignaciones || [];
@@ -239,6 +257,7 @@ function renderEquipo() {
       </div>
       <div class="team-muted" style="margin-top:8px"><strong>Servicios:</strong> ${esc(p.servicios || 'Sin definir')}</div>
       <div class="team-muted"><strong>Disponibilidad:</strong> ${esc(p.disponibilidad || 'Sin definir')}</div>
+      ${teamHoursBlock(p)}
       <div class="team-card-hint">Ver agenda asignada · ${esc(citasAsignadas)} cita${citasAsignadas === 1 ? '' : 's'}</div>
       <div class="team-card-actions">
         <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openProfessionalForm('${esc(p.id)}')">Editar</button>
