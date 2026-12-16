@@ -185,9 +185,43 @@
     const val = r.valor ? ` El valor es ${money(r.valor)}${r.modo === 'PAGO_POR_SESION' ? ' por sesión' : ''}.` : '';
     return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Según tu atención, te recomendamos ${plan}.${val} ¿Te ayudo a agendar tus sesiones?`)}`;
   }
+  // Seguimiento de Michelle (Jessica, 15 dic 2026): 24 h, 3 días y al día 7 pasa a Reactivación.
+  const DAY = 86400000;
+  function daysSince(r) { const t = Date.parse(r.at || ''); return isNaN(t) ? 0 : Math.floor((Date.now() - t) / DAY); }
+  function segStep(r) {
+    const d = daysSince(r), sent = Array.isArray(r.seg) ? r.seg.length : 0;
+    if (d >= 7) return { n: 3, due: true, label: 'Día 7 sin compra: ofrecer descarga suelta y pasar a Reactivación' };
+    if (sent === 0) return { n: 1, due: d >= 1, label: d >= 1 ? 'Toca seguimiento 1 (24 horas)' : 'Seguimiento 1 mañana' };
+    if (sent === 1) return { n: 2, due: d >= 3, label: d >= 3 ? 'Toca seguimiento 2 (día 3)' : 'Seguimiento 2 el día 3' };
+    return { n: 0, due: false, label: 'Ya se le escribió 2 veces: esperar al día 7' };
+  }
+  function limitDate(r) { const t = Date.parse(r.at || ''); return isNaN(t) ? '' : fmtDate(new Date(t + 7 * DAY).toISOString().slice(0, 10)); }
+  function followText(r, n) {
+    const first = String(r.paciente || '').trim().split(/\s+/)[0];
+    const what = r.subtipo === 'CLUB' ? 'el Club de descargas' : r.tipo === 'CONTROL' ? 'tu próxima cita' : 'el plan que te recomendamos en tu valoración';
+    if (n === 3) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Si por ahora no puedes empezar ${what}, te podemos agendar una descarga para que sigas cuidándote. ¿Qué día te sirve?`;
+    if (n === 2) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Te recuerdo que ${what} con la valoración abonada está disponible hasta el ${limitDate(r)}. ¿Te reservo un espacio esta semana?`;
+    return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 ¿Pudiste revisar ${what}? Te guardo el abono de la valoración hasta el ${limitDate(r)}. ¿Te ayudo a agendar?`;
+  }
+  function followUrl(r, n) { return String(r.telefono || '').length === 10 ? `https://wa.me/57${r.telefono}?text=${encodeURIComponent(followText(r, n))}` : ''; }
+  function markFollow(citaId) {
+    const r = get(citaId); if (!r) return;
+    const seg = Array.isArray(r.seg) ? r.seg.slice() : [];
+    seg.push({ at: new Date().toISOString(), por: actor() });
+    put({ ...r, seg }); refresh(); notify('Seguimiento registrado');
+  }
+  function toReactivation(citaId) {
+    const r = get(citaId); if (!r) return;
+    if (!confirm(`¿Pasar a ${r.paciente} a Reactivación en Gestión comercial? Sale de "Paquetes por cerrar".`)) return;
+    try {
+      global.PanelCommercialSales?.importMany?.([{ patientName: r.paciente, phone: r.telefono, status: 'Reactivación', origin: 'WhatsApp', responsible: 'Michelle', capturedBy: 'Michelle', firstContact: today(), followUpAt: new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10) + 'T11:00', service: r.servicio || 'Valoración', nextAction: 'Ofrecer descarga suelta o Club. Agendó: Paciente activo.', notes: 'Valoración del ' + (r.fecha || '') + ' sin compra en 7 días. Recomendado: ' + describe(r) }]);
+    } catch (_) {}
+    put({ ...r, estado: 'NO_TOMO', motivo: 'REACTIVACION', cerradoPor: actor(), cerradoAt: new Date().toISOString() });
+    refresh(); notify('Pasó a Reactivación');
+  }
   function methodSelect(id) { return `<select id="${id}" style="${FS}">${METHODS.map(m => `<option>${m}</option>`).join('')}</select>`; }
   function recRow(r) {
-    const id = h(r.citaId), wa = waUrl(r);
+    const id = h(r.citaId), wa = waUrl(r), st = segStep(r), fu = st.due ? followUrl(r, st.n) : '', segs = Array.isArray(r.seg) ? r.seg.length : 0;
     let form = '';
     if (_form === 'new:' + r.citaId) {
       const fut = futureCitas(r);
@@ -199,7 +233,9 @@
         <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openForm('')">Cancelar</button></div>`;
     }
     return `<div class="rx-row" style="flex-wrap:wrap"><div class="rx-main"><strong>${h(r.paciente)}</strong><span class="rx-muted">${h(describe(r))}</span>
-      <span class="rx-muted">Recomendado por ${h(r.por)} · cita del ${h(fmtDate(r.fecha))}</span>${r.nota ? `<span style="font-size:.8rem">📝 ${h(r.nota)}</span>` : ''}</div>
+      <span class="rx-muted">Recomendado por ${h(r.por)} · cita del ${h(fmtDate(r.fecha))}</span>${r.nota ? `<span style="font-size:.8rem">📝 ${h(r.nota)}</span>` : ''}
+      <span style="font-size:.8rem;font-weight:700;color:${st.due ? '#b45309' : 'var(--muted)'}">📲 ${h(st.label)}${segs ? ` · escrito ${segs} ${segs === 1 ? 'vez' : 'veces'}` : ''}</span>
+      ${st.due ? `<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${fu ? `<a class="btn btn-sm rx-wa" href="${h(fu)}" target="_blank" rel="noopener" onclick="${st.n === 3 ? '' : `setTimeout(()=>PanelPackageRecommendations.markFollow('${id}'),300)`}">WhatsApp de seguimiento</a>` : ''}${st.n === 3 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.toReactivation('${id}')">Pasar a Reactivación</button>` : `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.markFollow('${id}')">Ya le escribí</button>`}</span>` : ''}</div>
       <div class="rx-actions">${wa ? `<a class="btn btn-sm rx-wa" href="${h(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       ${r.subtipo === 'CLUB' || r.tipo === 'CONTROL' ? `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.markDone('${id}')">${r.subtipo === 'CLUB' ? 'Se inscribió al Club' : 'Ya quedó agendado'}</button>` : `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('new:${id}')">Aceptó: crear paquete</button>`}
       <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.decline('${id}')">No lo tomó</button></div>${form}</div>`;
@@ -220,9 +256,9 @@
     return `<details class="daily-group" id="packageRecBox" ${open || recs.length ? 'open' : ''}>
       <summary><span>📦 Paquetes por cerrar y abonos</span><strong>${recs.length + bal.length}</strong></summary>
       <div class="daily-group-body">
-        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:.84rem">Recomendados en la atención (${recs.length})</b><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.sync(true)">Actualizar</button></div>
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:.84rem">Recomendados en la atención (${recs.length})${recs.filter(r => segStep(r).due).length ? ` · <span style="color:#b45309">${recs.filter(r => segStep(r).due).length} seguimientos para hoy</span>` : ''}</b><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.sync(true)">Actualizar</button></div>
         ${monthSummary()}
-        ${recs.length ? recs.map(recRow).join('') : '<div class="daily-empty">No hay paquetes por cerrar.</div>'}
+        ${recs.length ? recs.slice().sort((a, b) => (segStep(b).due - segStep(a).due) || String(a.at || '').localeCompare(String(b.at || ''))).map(recRow).join('') : '<div class="daily-empty">No hay paquetes por cerrar.</div>'}
         <b style="font-size:.84rem;display:block;margin-top:14px">Paquetes con saldo (${bal.length})</b>
         ${bal.length ? bal.map(balanceRow).join('') : '<div class="daily-empty">Ningún paquete tiene saldo pendiente.</div>'}
       </div></details>`;
@@ -314,5 +350,5 @@
   document.addEventListener('visibilitychange', autoSync);
   setInterval(autoSync, 30000);
 
-  global.PanelPackageRecommendations = Object.freeze({ get, all, pending, withBalance, detailHtml, openRecommend, pickResult, autoValue, markDone, monthSummary, saveRecommendation, notifyMichelle, editPhone, syncFields, renderSection, refresh, openForm, decline, sync, autoSync, createPackage, savePayment });
+  global.PanelPackageRecommendations = Object.freeze({ markFollow, toReactivation, segStep, get, all, pending, withBalance, detailHtml, openRecommend, pickResult, autoValue, markDone, monthSummary, saveRecommendation, notifyMichelle, editPhone, syncFields, renderSection, refresh, openForm, decline, sync, autoSync, createPackage, savePayment });
 })(window);
