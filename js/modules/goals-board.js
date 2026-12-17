@@ -300,6 +300,12 @@
       let ok = 0, no = 0;
       citas().forEach(c => { const x = conf[c.id]; if (x && ym(c.fecha) === d.month) { if (x.estado === 'confirmo') ok++; else if (x.estado === 'cancelo') no++; } });
       extra += `<div class="gb-info"><span>📲 Recordatorios: confirmaron / cancelaron</span><strong>${ok} / ${no}</strong></div>`;
+      const rx = global.PanelReactivation?.monthWeeks ? global.PanelReactivation.monthWeeks(d.month) : [];
+      if (rx.length) {
+        const hit = rx.filter(w => w.contactados >= w.size && w.agendados >= w.meta).length;
+        const det = rx.map(w => `${w.week.slice(8)}/${w.week.slice(5, 7)}: ${w.contactados}/${w.size} · ${w.agendados} agend.`).join(' — ');
+        extra += `<div class="gb-info" title="${esc(det)}"><span>🔁 M7 reactivación semanal (10 contactados y ≥3 agendan): semanas cumplidas</span><strong>${hit} / ${rx.length}</strong></div>`;
+      }
     }
     if (p.key === 'natalia') {
       extra += `<div class="gb-info"><span>🤝 Referidos que pagaron su 1.ª cita</span><strong>${d.m.byOrigin('Referido-Natalia').length}</strong></div>`;

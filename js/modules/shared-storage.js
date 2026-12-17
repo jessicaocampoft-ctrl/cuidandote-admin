@@ -5,6 +5,7 @@
 let _gasKV = {};
 let _kvDirty = {};
 let _kvFlushTimer = null;
+let _kvLoaded = false;
 
 async function loadAdminKV() {
   try {
@@ -15,6 +16,7 @@ async function loadAdminKV() {
     );
     if (r.ok && r.kv) {
       _gasKV = r.kv;
+      _kvLoaded = true;
       Object.entries(r.kv).forEach(([k, v]) => localStorage.setItem(k, v));
     }
   } catch(e) {}
@@ -90,6 +92,7 @@ global.PanelStorage = Object.freeze({
     kvGet,
     kvSet,
     kvRemove,
+    isKVLoaded: () => _kvLoaded,
     _flushKV
   });
 })(typeof window !== 'undefined' ? window : globalThis);

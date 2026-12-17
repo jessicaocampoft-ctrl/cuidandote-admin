@@ -5,6 +5,9 @@
  *    sin ninguna cita futura. Si el paciente vuelve a agendar, sale solo.
  *  - "Contactado" guarda la fecha en AdminKV (reactivacion_contactos_v1). Un
  *    contacto anterior a la última visita no cuenta.
+ *  - M7 · Reactivación de la semana: cada lunes 10 pacientes de esa lista,
+ *    rotando (sin repetir los de las últimas semanas). Meta: contactar a los
+ *    10 y que al menos 3 agenden. Lista guardada en reactivacion_semanal_v1.
  *  - Citas pasadas del mes sin profesional responsable.
  */
 (function (global) {
@@ -76,7 +79,7 @@
   }
 
   function toggleContacted() { _showContacted = !_showContacted; refresh(); }
-  function refresh() { const box = document.getElementById('reactivationBox'); if (box) box.outerHTML = renderSection(box.open); }
+  function refresh() { const box = document.getElementById('reactivationBox'); if (box) box.outerHTML = renderSection(box.open); refreshWeek(); }
 
   function row(p) {
     const phone = p.telefono.length === 10 ? '57' + p.telefono : p.telefono;
@@ -99,13 +102,155 @@
     const shown = _showContacted ? all : pending;
     const body = shown.length ? shown.map(row).join('') : `<div class="daily-empty">${all.length ? 'Ya contactaste a todos los pacientes de la lista.' : 'No hay pacientes con 60 días o más sin venir.'}</div>`;
     return `<details class="daily-group" id="reactivationBox" ${open ? 'open' : ''}>
-      <summary><span>Pacientes para reactivar</span><strong>${pending.length}</strong></summary>
+      <summary><span>Todos los pacientes para reactivar</span><strong>${pending.length}</strong></summary>
       <div class="daily-group-body">
-        <p class="rx-help">Pacientes con ${DAYS} días o más desde su última cita atendida y sin cita agendada. Salen solos cuando vuelven a agendar.</p>
+        <p class="rx-help">Lista completa: pacientes con ${DAYS} días o más desde su última cita atendida y sin cita agendada. Salen solos cuando vuelven a agendar. La tarea de cada semana es la lista "M7 · Reactivación de la semana" (10 pacientes).</p>
         ${body}
         ${done.length ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="PanelReactivation.toggleContacted()">${_showContacted ? 'Ocultar contactados' : `Ver contactados (${done.length})`}</button>` : ''}
       </div>
     </details>`;
+  }
+
+  // ── M7 · Reactivación semanal ──────────────────────────────────────────
+  // Cada lunes se arma una lista de 10 pacientes inactivos distintos a los de
+  // las semanas anteriores. Meta: contactar a los 10 y que al menos 3 agenden.
+  // La lista de la semana se guarda en AdminKV para que no cambie si alguien
+  // agenda o se actualizan los datos, y para que todo el equipo vea la misma.
+  const WEEK_KEY = 'reactivacion_semanal_v1';
+  const WEEK_SIZE = 10;
+  const WEEK_GOAL = 3;
+  const ROTATE_WEEKS = 12;   // no repetir pacientes de las últimas 12 semanas
+  const RECENT_CONTACT = 60; // ni a quien se contactó hace menos de 60 días
+
+  function addDays(d, n) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+  function mondayOf(d) { const x = new Date((d || todayStr()) + 'T12:00:00'); const wd = (x.getDay() + 6) % 7; x.setDate(x.getDate() - wd); return x.toISOString().slice(0, 10); }
+  function weeks() { try { const raw = global.kvGet?.(WEEK_KEY); const v = raw ? JSON.parse(raw) : {}; return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } }
+  function saveWeeks(v) {
+    const keys = Object.keys(v).sort();
+    keys.slice(0, Math.max(0, keys.length - 40)).forEach(k => delete v[k]);
+    global.kvSet?.(WEEK_KEY, JSON.stringify(v));
+    global.PanelStorage?._flushKV?.()?.catch?.(() => null);
+  }
+
+  // Prioridad: 60 a 365 días sin venir primero (los más recientes responden
+  // mejor), después los de más de un año.
+  function candidates(week, all) {
+    const saved = contacts();
+    const used = new Set();
+    Object.keys(all).filter(w => w < week && w >= addDays(week, -7 * ROTATE_WEEKS)).forEach(w => (all[w].pacientes || []).forEach(p => used.add(p.key)));
+    const cutoff = addDays(week, -RECENT_CONTACT);
+    const pool = list().filter(p => !used.has(p.key) && !(saved[p.key] && saved[p.key].fecha >= cutoff) && p.telefono.length >= 7);
+    const near = pool.filter(p => p.dias <= 365).sort((a, b) => a.dias - b.dias);
+    const far = pool.filter(p => p.dias > 365).sort((a, b) => a.dias - b.dias);
+    return near.concat(far);
+  }
+
+  function snapshot(p) { return { key: p.key, nombre: p.nombre, telefono: p.telefono, ultima: p.last.fecha, servicio: p.last.servicio || '', dias: p.dias }; }
+
+  function ensureWeek(week) {
+    week = week || mondayOf();
+    const all = weeks();
+    if (all[week] && Array.isArray(all[week].pacientes)) return all[week];
+    if (!citas().length) return null; // aún no cargan los datos
+    // Solo se arma la lista cuando ya llegaron las preferencias compartidas;
+    // si no, otro dispositivo podría armar una lista distinta para la semana.
+    if (global.PanelStorage?.isKVLoaded && !global.PanelStorage.isKVLoaded()) return null;
+    let who = '';
+    try { who = (currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || ''; } catch (_) {}
+    all[week] = { creada: todayStr(), por: who, pacientes: candidates(week, all).slice(0, WEEK_SIZE).map(snapshot) };
+    saveWeeks(all);
+    return all[week];
+  }
+
+  // Agendó = tiene una cita (no cancelada) creada para esta semana o después.
+  function bookedKeys(week) {
+    const keys = new Set();
+    citas().forEach(c => {
+      if (!c || c._esEvento || isRegistro(c) || !c.nombre) return;
+      const estado = plain(c.estado);
+      if (SKIP.some(s => estado.includes(s)) || c.estadoCita === 'CANCELADA') return;
+      if (day(c.fecha) >= week) keys.add(patientKey(c));
+    });
+    return keys;
+  }
+
+  function weekStatus(week) {
+    week = week || mondayOf();
+    const w = week === mondayOf() ? ensureWeek(week) : weeks()[week];
+    if (!w) return null;
+    const saved = contacts();
+    const booked = bookedKeys(week);
+    const rows = (w.pacientes || []).map(p => {
+      const c = saved[p.key] && saved[p.key].fecha >= week ? saved[p.key] : null;
+      return { ...p, contact: c, agendo: booked.has(p.key) };
+    });
+    return { week, rows, contactados: rows.filter(r => r.contact || r.agendo).length, agendados: rows.filter(r => r.agendo).length, total: rows.length, meta: WEEK_GOAL, size: WEEK_SIZE };
+  }
+
+  function replaceWeekPatient(key) {
+    const week = mondayOf();
+    const all = weeks();
+    const w = all[week];
+    if (!w) return;
+    if (!confirm('¿Quitar a este paciente de la lista de la semana y poner otro?')) return;
+    const next = candidates(week, all).find(p => !(w.pacientes || []).some(x => x.key === p.key));
+    w.pacientes = (w.pacientes || []).filter(p => p.key !== key).concat(next ? [snapshot(next)] : []);
+    (w.quitados = w.quitados || []).push(key);
+    saveWeeks(all);
+    refreshWeek();
+    notify(next ? 'Paciente reemplazado' : 'Paciente quitado (no hay más pacientes disponibles)');
+  }
+
+  function setWeekContacted(key, checked) { setContacted(key, checked); }
+  function refreshWeek() { const box = document.getElementById('reactivationWeekBox'); if (box) box.outerHTML = renderWeekSection(box.open); }
+
+  function weekRow(p) {
+    const phone = p.telefono.length === 10 ? '57' + p.telefono : p.telefono;
+    const msg = message({ nombre: p.nombre, dias: Math.floor((Date.now() - new Date(p.ultima + 'T12:00:00').getTime()) / 86400000), last: { servicio: p.servicio } });
+    const wa = phone.length >= 9 ? `<a class="btn btn-sm rx-wa" href="https://wa.me/${phone}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="rx-muted">Sin teléfono</span>';
+    const k = escHtml(p.key);
+    const state = p.agendo ? '<span class="rx-ok">✓ Agendó</span>' : '';
+    return `<div class="rx-row${p.contact || p.agendo ? ' rx-done' : ''}">
+      <div class="rx-main"><strong>${escHtml(p.nombre)} ${state}</strong>
+        <span class="rx-muted">${escHtml(p.telefono || '—')} · última visita ${escHtml(fmt(p.ultima))} · ${escHtml(p.servicio || '—')}</span></div>
+      <div class="rx-actions">${p.agendo ? '' : wa}
+        ${p.agendo ? '' : `<label class="rx-check"><input type="checkbox" ${p.contact ? 'checked' : ''} onchange="PanelReactivation.setWeekContacted('${k}', this.checked)"> Contactado${p.contact ? ` el ${escHtml(fmt(p.contact.fecha))}` : ''}</label>`}
+        ${p.contact || p.agendo ? '' : `<button type="button" class="btn btn-ghost btn-sm" title="Número equivocado, no desea contacto, etc." onclick="PanelReactivation.replaceWeekPatient('${k}')">Cambiar</button>`}</div>
+    </div>`;
+  }
+
+  function goalBar(label, value, goal, color) {
+    const pct = goal ? Math.min(100, value / goal * 100) : 0;
+    return `<div class="rx-goal"><div class="rx-goal-top"><span>${label}</span><strong>${value} / ${goal}</strong></div><div class="rx-bar"><div style="width:${pct}%;background:${value >= goal ? '#15803d' : color}"></div></div></div>`;
+  }
+
+  function renderWeekSection(open) {
+    const s = weekStatus();
+    if (!s) return '';
+    const isMonday = new Date(todayStr() + 'T12:00:00').getDay() === 1;
+    const prev = weekStatus(addDays(s.week, -7));
+    const done = s.contactados >= s.size && s.agendados >= s.meta;
+    const head = isMonday && s.contactados < s.size ? '<div class="rx-today">📅 Hoy es lunes: contacta a los pacientes de esta lista.</div>' : '';
+    const prevTxt = prev && prev.total ? `<p class="rx-help">Semana pasada: ${prev.contactados} de ${prev.total} contactados y ${prev.agendados} agendaron ${prev.agendados >= prev.meta ? '✅' : '(meta 3)'}.</p>` : '';
+    const body = s.rows.length ? s.rows.map(weekRow).join('') : '<div class="daily-empty">No hay pacientes inactivos nuevos para esta semana: todos los de la lista se rotaron en las últimas semanas.</div>';
+    return `<details class="daily-group rx-week" id="reactivationWeekBox" ${open !== false ? 'open' : ''}>
+      <summary><span>M7 · Reactivación de la semana</span><strong>${done ? '✅' : `${s.contactados}/${s.size} · ${s.agendados}/${s.meta}`}</strong></summary>
+      <div class="daily-group-body">
+        ${head}
+        <p class="rx-help">Lunes ${escHtml(fmt(s.week))}: contactar a estos ${s.size} pacientes inactivos y lograr que al menos ${s.meta} agenden. La lista cambia cada lunes y no repite pacientes de las últimas ${ROTATE_WEEKS} semanas. "Agendó" se marca solo cuando el paciente tiene una cita desde esta semana.</p>
+        ${goalBar('Contactados', s.contactados, s.size, '#2563eb')}
+        ${goalBar('Agendaron', s.agendados, s.meta, '#eab308')}
+        ${body}
+        ${prevTxt}
+      </div>
+    </details>`;
+  }
+
+  // Resumen por semana para un mes (YYYY-MM), para el tablero de metas.
+  function monthWeeks(month) {
+    const all = weeks();
+    // Una semana cuenta en el mes de su lunes.
+    return Object.keys(all).filter(w => w.slice(0, 7) === month).sort().map(w => weekStatus(w)).filter(Boolean);
   }
 
   // Citas que ya pasaron y siguen sin profesional responsable.
@@ -176,10 +321,17 @@
 .rx-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .rx-wa{background:#25D366;color:#fff;text-decoration:none;border:none}
 .rx-check{display:inline-flex;gap:6px;align-items:center;font-size:.8rem;font-weight:600;cursor:pointer}
-.rx-alert>summary span{color:#b45309}`;
+.rx-alert>summary span{color:#b45309}
+.rx-week>summary span{color:#1d4ed8}
+.rx-today{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:8px 12px;font-size:.82rem;font-weight:600;margin:0 0 10px}
+.rx-goal{margin:0 0 8px}
+.rx-goal-top{display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:3px}
+.rx-bar{height:7px;border-radius:6px;background:var(--border);overflow:hidden}
+.rx-bar>div{height:100%;border-radius:6px}
+.rx-ok{font-size:.74rem;font-weight:700;color:#15803d;margin-left:6px}`;
     document.head.appendChild(s);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectStyles); else injectStyles();
 
-  global.PanelReactivation = Object.freeze({ list, renderSection, renderUnassignedSection, unassigned, unpaid, renderUnpaidSection, setContacted, toggleContacted, message });
+  global.PanelReactivation = Object.freeze({ list, renderSection, renderWeekSection, weekStatus, monthWeeks, mondayOf, setWeekContacted, replaceWeekPatient, WEEK_SIZE, WEEK_GOAL, renderUnassignedSection, unassigned, unpaid, renderUnpaidSection, setContacted, toggleContacted, message });
 })(window);

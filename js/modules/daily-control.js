@@ -436,6 +436,7 @@ function renderDailyControl() {
     ${global.PanelPackageRecommendations ? global.PanelPackageRecommendations.renderSection() : ''}
     ${global.PanelAutoPayment ? global.PanelAutoPayment.renderSection() : ''}
     ${global.PanelGiftVouchers ? global.PanelGiftVouchers.renderSection() : ''}
+    ${global.PanelReactivation?.renderWeekSection ? global.PanelReactivation.renderWeekSection() : ''}
     ${global.PanelReactivation ? global.PanelReactivation.renderUnassignedSection() : ''}
     ${global.PanelReactivation?.renderUnpaidSection ? global.PanelReactivation.renderUnpaidSection() : ''}
     ${global.PanelReactivation ? global.PanelReactivation.renderSection() : ''}
