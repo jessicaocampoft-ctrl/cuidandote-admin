@@ -35,13 +35,14 @@
       if (global.PanelReferrals && typeof global.PanelReferrals.renderCodigos === 'function') global.PanelReferrals.renderCodigos();
       return;
     }
+    if (tab === 'entrenadores') { global.PanelTrainers?.render?.(); return; }
     if (tab === 'convenios') {
       if (typeof global.renderConveniosReport === 'function') global.renderConveniosReport();
     }
   }
 
   function setTab(tab) {
-    if (!['comisiones', 'referidos', 'convenios', 'recuperaciones'].includes(tab)) tab = 'comisiones';
+    if (!['comisiones', 'entrenadores', 'referidos', 'convenios', 'recuperaciones'].includes(tab)) tab = 'comisiones';
     _activeTab = tab;
     document.querySelectorAll('[data-comm-hub-tab]').forEach(btn => {
       const active = btn.dataset.commHubTab === tab;
@@ -54,6 +55,9 @@
       panel.classList.toggle('active', active);
       panel.hidden = !active;
     });
+    // Pagos a entrenadores tiene su propio mes.
+    const mes = document.getElementById('comisMes')?.parentElement;
+    if (mes) mes.style.display = tab === 'entrenadores' ? 'none' : 'flex';
     _renderForTab(tab);
   }
 
@@ -95,6 +99,7 @@
     tabs.setAttribute('aria-label', 'Gestión de comisiones');
     [
       ['comisiones', 'Comisiones del equipo'],
+      ['entrenadores', 'Pagos a entrenadores'],
       ['referidos', 'Referidos'],
       ['convenios', 'Convenios'],
       ['recuperaciones', 'Recuperaciones']
@@ -166,7 +171,12 @@
 
     if (comHeader) comHeader.insertAdjacentElement('afterend', tabs);
     else comisiones.prepend(tabs);
-    comisiones.append(comPanel, refPanel, agreementPanel, recPanel);
+    const trainerPanel = document.createElement('div');
+    trainerPanel.className = 'comm-hub-panel';
+    trainerPanel.dataset.commHubPanel = 'entrenadores';
+    trainerPanel.setAttribute('role', 'tabpanel');
+    trainerPanel.innerHTML = '<div id="trainersPanel"></div>';
+    comisiones.append(comPanel, trainerPanel, refPanel, agreementPanel, recPanel);
 
     const oldSidebar = document.getElementById('sb-recuperacion');
     if (oldSidebar) {

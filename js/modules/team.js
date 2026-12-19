@@ -213,7 +213,7 @@ function teamHoursBlock(p) {
   const num = n => String(Math.round((Number(n) || 0) * 100) / 100).replace('.', ',');
   const total = list.reduce((a, r) => a + (Number(r[3]) || 0), 0);
   const monthName = new Date(month + '-15T12:00:00').toLocaleDateString('es-CO', { month: 'long' });
-  const rows = list.slice().reverse().map(r => `<li><span>${esc(fmtDate(r[0]))}</span><span>${esc(h12(r[1]))} – ${esc(h12(r[2]))}</span><strong>${esc(num(r[3]))} h</strong>${r[4] ? '<em>con ajuste</em>' : ''}</li>`).join('');
+  const rows = list.slice().reverse().map(r => `<li><span>${esc(fmtDate(r[0]))}</span><span>${esc(h12(r[1]))} – ${esc(h12(r[2]))}${r[5] ? ` y ${esc(h12(r[5]))} – ${esc(h12(r[6]))}` : ''}</span><strong>${esc(num(r[3]))} h</strong>${r[4] ? '<em>con ajuste</em>' : ''}</li>`).join('');
   return `<details class="team-hours" onclick="event.stopPropagation()">
     <summary><strong>Horas de ${esc(monthName)}:</strong> ${esc(num(total))} h · ${list.length} día${list.length === 1 ? '' : 's'} aceptado${list.length === 1 ? '' : 's'}</summary>
     ${rows ? `<ul>${rows}</ul>` : '<p class="team-muted">Aún no hay horas aceptadas este mes. Las que ella registre en su portal aparecen en Hoy → "Horas del equipo por aprobar".</p>'}

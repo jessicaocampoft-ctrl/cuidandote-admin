@@ -204,10 +204,13 @@
       const first = String(h.profesional || 'Colaboradora').split(/\s+/)[0];
       return `<div class="pc-row pc-hours-row">
         <strong class="pc-hour">${escHtml(ht(h.horas))}</strong>
-        <div class="pc-who"><b>${escHtml(first)} · ${escHtml(fmt(h.fecha))}</b><span>Llegó ${escHtml(h12(h.entrada))} · se fue ${escHtml(h12(h.salida))}${h.observacion ? ' · ' + escHtml(h.observacion) : ''}</span></div>
+        <div class="pc-who"><b>${escHtml(first)} · ${escHtml(fmt(h.fecha))}</b><span>${h.entrada2 ? escHtml(H ? H.slotsText(h.entrada, h.salida, h.entrada2, h.salida2) : '') : `Llegó ${escHtml(h12(h.entrada))} · se fue ${escHtml(h12(h.salida))}`}${h.observacion ? ' · ' + escHtml(h.observacion) : ''}</span></div>
         <div class="pc-pills">
           <input type="time" class="pc-date" id="pcIn-${escHtml(h.id)}" value="${escHtml(h.entrada)}" aria-label="Hora de llegada">
           <input type="time" class="pc-date" id="pcOut-${escHtml(h.id)}" value="${escHtml(h.salida)}" aria-label="Hora de salida">
+          ${h.entrada2 ? `<span>y</span>
+          <input type="time" class="pc-date" id="pcIn2-${escHtml(h.id)}" value="${escHtml(h.entrada2)}" aria-label="Segunda llegada">
+          <input type="time" class="pc-date" id="pcOut2-${escHtml(h.id)}" value="${escHtml(h.salida2)}" aria-label="Segunda salida">` : ''}
           <button type="button" class="daily-btn primary" ${_reviewing.has(h.id) ? 'disabled' : ''} onclick="PanelProfessionalClose.acceptHours('${id}')">${_reviewing.has(h.id) ? 'Guardando…' : 'Aceptar'}</button>
         </div>
       </div>`;
@@ -222,9 +225,10 @@
   }
 
   // Historial de horas aceptadas, por colaboradora y mes, en AdminKV
-  // (horas_<nombre>_<AAAA-MM>): [fecha, entrada, salida, horas, ajustada].
+  // (horas_<nombre>_<AAAA-MM>): [fecha, entrada, salida, horas, ajustada]
+  // y, si hubo segunda franja, [..., entrada2, salida2]. Las horas son el total del día.
   function hoursKey(nombre, month) { return 'horas_' + plain(nombre).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '_' + month; }
-  function saveAcceptedHours(rec, entrada, salida, horas, estado) {
+  function saveAcceptedHours(rec, entrada, salida, horas, estado, entrada2, salida2) {
     const S = global.PanelStorage;
     if (!S || typeof S.kvGet !== 'function' || !rec.fecha) return;
     const key = hoursKey(rec.profesional || 'colaboradora', String(rec.fecha).slice(0, 7));
@@ -232,7 +236,7 @@
     try { list = JSON.parse(S.kvGet(key) || '[]'); } catch (_) { list = []; }
     if (!Array.isArray(list)) list = [];
     list = list.filter(r => r[0] !== rec.fecha);
-    list.push([rec.fecha, entrada, salida, Math.round((Number(horas) || 0) * 100) / 100, /ajuste/i.test(String(estado || '')) ? 1 : 0]);
+    list.push([rec.fecha, entrada, salida, Math.round((Number(horas) || 0) * 100) / 100, /ajuste/i.test(String(estado || '')) ? 1 : 0].concat(entrada2 ? [entrada2, salida2] : []));
     list.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     S.kvSet(key, JSON.stringify(list));
   }
@@ -247,13 +251,15 @@
     if (_reviewing.has(id)) return;
     const entrada = document.getElementById('pcIn-' + id)?.value || '';
     const salida = document.getElementById('pcOut-' + id)?.value || '';
+    const in2 = document.getElementById('pcIn2-' + id), entrada2 = in2?.value || '', salida2 = document.getElementById('pcOut2-' + id)?.value || '';
     _reviewing.add(id); rerender();
     try {
       const params = new URLSearchParams({ action: 'reviewDailyHours', token: TOKEN, id, entrada, salida });
+      if (in2) { params.set('entrada2', entrada2); params.set('salida2', salida2); }
       const d = await fetch(`${APPS_SCRIPT_URL}?${params.toString()}`, { cache: 'no-store' }).then(r => r.json());
       if (!d || !d.ok) throw new Error((d && d.error) || 'No se pudieron aceptar las horas');
       const rec = (_data && Array.isArray(_data.horasPendientes)) ? _data.horasPendientes.find(h => h.id === id) : null;
-      if (rec) saveAcceptedHours(rec, entrada || rec.entrada, salida || rec.salida, d.horas != null ? d.horas : rec.horas, d.estado);
+      if (rec) saveAcceptedHours(rec, d.entrada || entrada || rec.entrada, d.salida || salida || rec.salida, d.horas != null ? d.horas : rec.horas, d.estado, d.entrada2 || '', d.salida2 || '');
       if (_data && Array.isArray(_data.horasPendientes)) _data.horasPendientes = _data.horasPendientes.filter(h => h.id !== id);
       notify(`${d.estado}: ${String(d.horas).replace('.', ',')} h`);
     } catch (e) {

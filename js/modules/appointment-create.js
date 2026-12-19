@@ -450,7 +450,8 @@ async function submitAdminBookingMulti() {
       await _assignProfessional(d.id, data.profesionalId, avisosProfesional);
       await _saveOrigin(d.id, origen, avisosProfesional);
       // Con varias fechas, el referido se paga una sola vez: en la primera cita creada.
-      if (referido.value && creadas === 1 && d.id) global.PanelReferralPayments.put(d.id, referido.value);
+      // Salvo el entrenador al que se le paga por cada cita.
+      if (referido.value && d.id && (creadas === 1 || global.PanelTrainers?.everyVisit?.(referido.value))) global.PanelReferralPayments.put(d.id, referido.value);
       const creada = (allData.citas || []).find(c => String(c.id) === String(d.id));
       if (data.packageId && creada) global.PanelPackages?.reserveSessionForAppointment?.(creada);
       if (giftVoucher && d.id) { const g = global.PanelGiftVouchers.use(giftVoucher.id, creada || { id: d.id, fecha: data.date, hora: data.time }); if (!g.ok) avisosProfesional.push(g.error); }

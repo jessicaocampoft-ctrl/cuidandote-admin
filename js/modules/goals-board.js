@@ -163,7 +163,7 @@
     const nuevosPagados = nuevos.filter(n => n.pagada);
     const byOrigin = o => nuevosPagados.filter(n => n.origen === o);
     const autoFee = o => byOrigin(o).filter(n => !n.conReferido).length;
-    const referidoDe = name => referidos.filter(x => x.quien === name && x.pagada);
+    const referidoDe = name => referidos.filter(x => x.quien === name && !x.entrenadorId && x.pagada);
 
     const isNat = c => /natalia/i.test(proName(c));
     const natAtendidas = inMonth.filter(c => isNat(c) && isAttended(c));

@@ -125,7 +125,7 @@ function _initPatientHubModule() {
   const existing = document.querySelector('script[data-panel-patient-hub]');
   if (existing) { existing.addEventListener('load', start, { once:true }); return; }
   const script = document.createElement('script');
-  script.src = 'js/modules/patient-hub.js?v=20261026-cancelled-omit';
+  script.src = 'js/modules/patient-hub.js?v=20261219-entrenadores';
   script.dataset.panelPatientHub = '1';
   script.addEventListener('load', start, { once:true });
   script.addEventListener('error', () => console.warn('No se pudo cargar Pacientes unificado'), { once:true });
