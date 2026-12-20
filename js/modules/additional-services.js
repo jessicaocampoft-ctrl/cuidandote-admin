@@ -9,7 +9,10 @@
   'use strict';
 
   const KEY = 'servicios_adicionales_v1';
-  const SUGGESTED = ['Vendaje neuromuscular', 'Ventosas', 'Electroterapia', 'Masaje adicional', 'Punción seca', 'Servicio de bienestar'];
+  const SUGGESTED = ['Botas de compresión', 'Vendaje neuromuscular', 'Ventosas', 'Electroterapia', 'Masaje adicional', 'Punción seca', 'Servicio de bienestar'];
+
+  // Precio fijo: se llena solo al elegirlo y se puede cambiar.
+  const PRICES = { 'botas de compresión': 15000 };
 
   const $ = id => document.getElementById(id);
   const escHtml = v => (typeof esc === 'function' ? esc(v) : String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])));
@@ -76,6 +79,11 @@
 
   // ---------- detalle de la cita ----------
   const FS = 'background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.84rem;padding:7px 9px;outline:none';
+  function fillPrice() {
+    const el = $('adValor'), price = PRICES[String($('adNombre')?.value || '').trim().toLowerCase()];
+    if (!el || (el.value && el.value !== el.dataset.auto)) return;
+    el.value = el.dataset.auto = price ? price.toLocaleString('es-CO') : '';
+  }
   function detailHtml(c) {
     const items = list(c.id);
     const rows = items.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:.82rem"><span><b>${escHtml(x.nombre)}</b> · ${money(x.valor)} · ${escHtml(proName(x.profesionalId) || 'Sin profesional')}</span><button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:.72rem" onclick="PanelAdditionalServices.removeFromDetail('${escHtml(c.id)}','${escHtml(x.id)}')">Quitar</button></div>`).join('');
@@ -84,7 +92,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:.84rem">➕ Servicios adicionales</b>${items.length ? `<span style="font-size:.78rem;color:var(--muted)">${items.length} · ${money(items.reduce((s, x) => s + x.valor, 0))}</span>` : ''}</div>
       ${rows || '<div style="font-size:.76rem;color:var(--muted);margin-top:4px">Lo que se vende aparte del servicio principal (vendaje, ventosas, etc.). Cuenta para las metas y la comisión de quien lo hizo.</div>'}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">
-        <input id="adNombre" list="adSugeridos" placeholder="¿Qué se vendió?" maxlength="80" style="${FS};flex:1;min-width:150px">
+        <input id="adNombre" oninput="PanelAdditionalServices.fillPrice()" list="adSugeridos" placeholder="¿Qué se vendió?" maxlength="80" style="${FS};flex:1;min-width:150px">
         <datalist id="adSugeridos">${SUGGESTED.map(s => `<option value="${escHtml(s)}">`).join('')}</datalist>
         <input id="adValor" inputmode="numeric" placeholder="Valor" style="${FS};width:110px">
         <select id="adPro" style="${FS}">${pros}</select>
@@ -110,5 +118,5 @@
     refreshDetail(citaId);
   }
 
-  global.PanelAdditionalServices = Object.freeze({ list, add, remove, monthSummary, forProfessionalName, detailHtml, addFromDetail, removeFromDetail, SUGGESTED });
+  global.PanelAdditionalServices = Object.freeze({ fillPrice, list, add, remove, monthSummary, forProfessionalName, detailHtml, addFromDetail, removeFromDetail, SUGGESTED });
 })(window);
