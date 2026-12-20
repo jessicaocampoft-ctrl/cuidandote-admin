@@ -43,7 +43,7 @@
     const bonos = list.map(c => { const r = get(c.id), b = r?.tipo === 'plan' && global.PanelTrainers?.planBonus?.(c); return b && within(b.fecha) ? { cita: c, fecha: b.fecha, paquete: b.paquete, quien: nameOf(r), entrenadorId: r.entrenadorId || '', tipo: 'plan', valor: 0, monto: b.monto, pagada: b.pagada } : null; });
     return list.filter(c => within(normDate(c.fecha)))
       .map(c => { const r = get(c.id); return r ? { cita: c, fecha: normDate(c.fecha), quien: nameOf(r), entrenadorId: r.entrenadorId || '', tipo: r.tipo, valor: r.valor, monto: amountOf(c, r), pagada: c.estadoPago === 'PAGO_APROBADO' } : null; })
-      .concat(bonos).filter(x => x && x.monto > 0);
+      .concat(bonos, global.PanelTrainers?.extras?.(from, to) || []).filter(x => x && x.monto > 0);
   }
   function total(from, to) { return items(from, to).reduce((s, x) => s + x.monto, 0); }
   function monthBounds(m, y, untilToday) {
@@ -172,7 +172,7 @@
     // Dos entrenadores con el mismo nombre no se mezclan.
     list.forEach(x => { const k = x.quien + '|' + x.entrenadorId; (by[k] = by[k] || []).push(x); });
     const who = k => { const t = by[k][0].entrenadorId && global.PanelTrainers?.byId?.(by[k][0].entrenadorId); return t ? global.PanelTrainers.label(t) : by[k][0].quien; };
-    return `<details style="font-size:.82rem;padding:8px 10px;background:rgba(124,58,237,.05);border-radius:8px"><summary style="cursor:pointer;font-weight:700">🤝 A quién se le paga por referidos</summary>${Object.keys(by).sort().map(q => `<div style="margin-top:8px"><b>${h(who(q))}: ${money(by[q].reduce((s, x) => s + x.monto, 0))}</b>${by[q].map(x => `<div style="color:var(--muted)">${h(fmtDate(x.fecha))} · ${h(x.cita.nombre)}${x.paquete ? ' (compró plan)' : ''} · ${money(x.monto)}${x.tipo === 'pct' ? ` (${h(x.valor)}%)` : ''}${x.pagada ? '' : ' · <span style="color:#b45309">el paciente no ha pagado</span>'}</div>`).join('')}</div>`).join('')}<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="PanelTrainers.open()">Pagos a entrenadores</button></details>`;
+    return `<details style="font-size:.82rem;padding:8px 10px;background:rgba(124,58,237,.05);border-radius:8px"><summary style="cursor:pointer;font-weight:700">🤝 A quién se le paga por referidos</summary>${Object.keys(by).sort().map(q => `<div style="margin-top:8px"><b>${h(who(q))}: ${money(by[q].reduce((s, x) => s + x.monto, 0))}</b>${by[q].map(x => `<div style="color:var(--muted)">${h(fmtDate(x.fecha))} · ${h(x.cita.nombre)}${x.paquete ? ' (compró plan)' : x.extra ? ' (monto agregado)' : ''} · ${money(x.monto)}${x.tipo === 'pct' ? ` (${h(x.valor)}%)` : ''}${x.pagada ? '' : ' · <span style="color:#b45309">el paciente no ha pagado</span>'}</div>`).join('')}</div>`).join('')}<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="PanelTrainers.open()">Pagos a entrenadores</button></details>`;
   }
 
   function init() { resetNew(); ['pointerover', 'focusin'].forEach(ev => document.addEventListener(ev, freshOptions)); ['change', 'click'].forEach(ev => document.addEventListener(ev, e => { if ($('ncRefQuien')?.value && e.target?.closest?.('#formCita') && !e.target.closest('#ncReferidoBox')) setTimeout(() => onType('nc'), 0); })); $('ncOrigen')?.addEventListener('change', suggestFromOrigin); }

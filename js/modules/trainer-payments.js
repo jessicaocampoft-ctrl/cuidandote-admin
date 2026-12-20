@@ -7,13 +7,14 @@
  * la primera cita, y un total por paciente si después compra un plan de 6+ sesiones.
  * Piernas vale igual que cuello y espalda (Jessica, 19 dic 2026).
  * Solo se paga por servicios pagados y realizados.
+ * extras_ent_<id>: montos que Jessica suma a mano, con concepto, valor y fecha.
  * pagos_ent_<id>: pagos ya hechos, con las citas que cubre cada uno. Registrar un
  * pago no crea un egreso: Finanzas ya descuenta la comisión en la fecha de la cita.
  */
 (function (global) {
   'use strict';
 
-  const LIST_KEY = 'entrenadores_v1', PAY_PREFIX = 'pagos_ent_', REF_PREFIX = 'referido_';
+  const LIST_KEY = 'entrenadores_v1', PAY_PREFIX = 'pagos_ent_', EXTRA_PREFIX = 'extras_ent_', REF_PREFIX = 'referido_';
   const PLAN = { valoracion: 20000, completa: 20000, cuello: 15000, conPlan: 50000, sesiones: 6 };
   const TEAM = ['Natalia', 'Michelle', 'Miguel'];
   const $ = id => document.getElementById(id);
@@ -28,7 +29,7 @@
   function actor() { try { return String(currentAdminUser.nombre || currentAdminUser.name || 'Administración'); } catch (_) { return 'Administración'; } }
   function canPay() { try { return /jessica|administracion/.test(plain(actor())) || /superadministradora/i.test(String(currentAdminUser.rol || '')); } catch (_) { return false; } }
 
-  let _month = '', _editing = '', _paying = '', _checks = {};
+  let _month = '', _editing = '', _paying = '', _adding = '', _checks = {};
 
   // ---------- plan de aliados ----------
   function planFee(servicio) {
@@ -82,13 +83,34 @@
     const p = (global._getPkAsignados?.() || []).find(x => [...(x.consumoCitas || []), ...(x.reservasCitas || [])].some(i => String(i.id) === String(c.id)));
     return !!p && p.modalidadPago !== 'PAGO_POR_SESION' && Number(p.abonado || 0) > 0;
   }
-  // Comisiones de citas que ya pasaron, por clave de cobro.
+  // ---------- montos extra ----------
+  function extrasOf(id) { const l = get(EXTRA_PREFIX + id, []); return Array.isArray(l) ? l : []; }
+  function extras(from, to) {
+    return list().flatMap(t => extrasOf(t.id).filter(e => !e.anulado && e.fecha >= from && e.fecha <= to)
+      .map(e => ({ extra: e.id, cita: { id: e.id, nombre: e.concepto, fecha: e.fecha }, fecha: e.fecha, quien: t.nombre, entrenadorId: t.id, tipo: 'valor', valor: e.monto, monto: e.monto, pagada: true })));
+  }
+  function startExtra(id) { if (!canPay()) return; _adding = id; _paying = ''; render(); if (id) $('trExConcepto')?.focus(); }
+  function saveExtra(id) {
+    if (!canPay() || !byId(id)) return;
+    const concepto = $('trExConcepto').value.replace(/\s+/g, ' ').trim(), monto = Math.round(Number(parsePrecio($('trExValor').value)) || 0), fecha = $('trExFecha').value;
+    if (!concepto) { notify('Escribe por qué es el monto', 'err'); return; }
+    if (!(monto > 0)) { notify('Escribe el valor', 'err'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > today()) { notify('Revisa la fecha', 'err'); return; }
+    put(EXTRA_PREFIX + id, extrasOf(id).concat({ id: 'x' + Date.now(), concepto, monto, fecha, por: actor(), at: new Date().toISOString() }));
+    _adding = ''; if (!fecha.startsWith(month())) { _month = fecha.slice(0, 7); _checks = {}; }
+    notify(`${money(monto)} agregado a ${byId(id).nombre}`); render();
+  }
+  function removeExtra(id, extraId) {
+    if (!canPay() || paidIds(id).has(extraId) || !confirm('¿Quitar este monto?')) return;
+    put(EXTRA_PREFIX + id, extrasOf(id).map(e => e.id === extraId ? { ...e, anulado: new Date().toISOString(), anuladoPor: actor() } : e)); render();
+  }
+  // Comisiones de citas que ya pasaron y montos extra, por clave de cobro.
   function commissions() {
     const out = {};
     (global.PanelReferralPayments?.items?.('2000-01-01', today()) || []).forEach(x => {
       const key = keyOf(x); if (!key) return;
-      const hecha = x.paquete ? Number(x.paquete.consumidas || 0) > 0 : x.cita.estadoCita === 'ATENDIDA' || /atendid|realizad|completad/i.test(String(x.cita.estado || ''));
-      (out[key] = out[key] || []).push({ id: String(x.cita.id) + (x.paquete ? '_plan' : ''), cita: x.cita, paquete: x.paquete, fecha: x.fecha, monto: x.monto, quien: x.quien, pagada: x.paquete ? x.pagada : patientPaid(x.cita), hecha });
+      const hecha = x.extra ? true : x.paquete ? Number(x.paquete.consumidas || 0) > 0 : x.cita.estadoCita === 'ATENDIDA' || /atendid|realizad|completad/i.test(String(x.cita.estado || ''));
+      (out[key] = out[key] || []).push({ id: String(x.cita.id) + (x.paquete ? '_plan' : ''), cita: x.cita, extra: x.extra, paquete: x.paquete, fecha: x.fecha, monto: x.monto, quien: x.quien, pagada: x.paquete || x.extra ? x.pagada : patientPaid(x.cita), hecha });
     });
     Object.values(out).forEach(l => l.sort((a, b) => a.fecha.localeCompare(b.fecha)));
     return out;
@@ -129,7 +151,7 @@
   // ---------- pantalla ----------
   const month = () => _month || today().slice(0, 7);
   const monthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
-  function setMonth(m) { _month = /^\d{4}-\d{2}$/.test(m) ? m : ''; _paying = ''; _checks = {}; render(); }
+  function setMonth(m) { _month = /^\d{4}-\d{2}$/.test(m) ? m : ''; _paying = ''; _adding = ''; _checks = {}; render(); }
   const FS = 'background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.86rem;padding:9px 10px;outline:none;box-sizing:border-box;max-width:100%';
   const FW = FS + ';width:100%';
   const PLAN_TEXT = `<p style="font-size:.78rem;color:var(--muted);margin:10px 0 0">Plan de aliados, por paciente nuevo: valoración ${money(PLAN.valoracion)} · descarga completa ${money(PLAN.completa)} · descarga cuello y espalda, o piernas ${money(PLAN.cuello)} · valoración + plan de ${PLAN.sesiones} sesiones o más ${money(PLAN.conPlan)} en total.</p>`;
@@ -153,7 +175,7 @@
     const older = rows.filter(x => x.fecha.slice(0, 7) < m && !paid.has(x.id));
     const history = payments(key).filter(p => p.mes === m && !p.anulado);
     const name = t ? t.nombre : rows[0].quien, owed = pending.reduce((s, x) => s + x.monto, 0);
-    const line = x => `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:.84rem">${canPay() ? `<input type="checkbox" style="width:auto;flex:none;margin-top:3px"${sel.includes(x) ? ' checked' : ''} onchange="PanelTrainers.check('${h(key)}','${h(x.id)}',this.checked)">` : ''}<span style="flex:1">${h(fmtDate(x.fecha))} · <b>${h(x.cita.nombre)}</b> · ${x.paquete ? `compró plan de ${h(x.paquete.sesiones)} sesiones` : h(x.cita.servicio)}${x.pagada && x.hecha ? '' : `<br><span style="color:#b45309;font-size:.78rem">${[x.pagada ? '' : x.paquete ? 'Falta terminar de pagar el plan' : 'El paciente no ha pagado', x.hecha ? '' : x.paquete ? 'Aún no empieza el plan' : 'La cita no está marcada como atendida'].filter(Boolean).join(' · ')}</span>`}</span><b>${money(x.monto)}</b></label>`;
+    const line = x => `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:.84rem">${canPay() ? `<input type="checkbox" style="width:auto;flex:none;margin-top:3px"${sel.includes(x) ? ' checked' : ''} onchange="PanelTrainers.check('${h(key)}','${h(x.id)}',this.checked)">` : ''}<span style="flex:1">${h(fmtDate(x.fecha))} · <b>${h(x.cita.nombre)}</b> · ${x.extra ? `monto agregado${canPay() ? ` <a href="#" onclick="event.preventDefault();PanelTrainers.removeExtra('${h(key)}','${h(x.id)}')" style="color:var(--muted)">Quitar</a>` : ''}` : x.paquete ? `compró plan de ${h(x.paquete.sesiones)} sesiones` : h(x.cita.servicio)}${x.pagada && x.hecha ? '' : `<br><span style="color:#b45309;font-size:.78rem">${[x.pagada ? '' : x.paquete ? 'Falta terminar de pagar el plan' : 'El paciente no ha pagado', x.hecha ? '' : x.paquete ? 'Aún no empieza el plan' : 'La cita no está marcada como atendida'].filter(Boolean).join(' · ')}</span>`}</span><b>${money(x.monto)}</b></label>`;
     return `<div class="card" style="margin-bottom:14px" data-trainer="${h(key)}">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${h(name)}</b><div style="font-size:.8rem;color:var(--muted)">${t ? `${h(t.telefono)}${t.gimnasio ? ' · ' + h(t.gimnasio) : ''} · ${rateText(t)}${t.activo === false ? ' · inactivo' : ''}` : 'No está registrado: se escribió a mano en la cita'}</div></div>
         <div style="text-align:right"><div style="font-size:.76rem;color:var(--muted)">Le debes de ${h(monthName(m))}</div><b style="font-size:1.1rem;color:${owed ? '#b45309' : 'var(--ok)'}">${money(owed)}</b></div></div>
@@ -161,10 +183,11 @@
       ${pending.length && canPay() ? (_paying === key
         ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><input type="date" id="trFecha" aria-label="Fecha del pago" value="${today()}" max="${today()}" style="${FS}"><select id="trMedio" aria-label="Medio de pago" style="${FS}"><option>Transferencia</option><option>Nequi</option><option>Efectivo</option></select><button type="button" class="btn btn-teal btn-sm" onclick="PanelTrainers.pay('${h(key)}')">Confirmar ${money(total)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.startPay('')">Cancelar</button></div>`
         : `<button type="button" class="btn btn-teal btn-sm" style="margin-top:8px"${total ? '' : ' disabled'} onclick="PanelTrainers.startPay('${h(key)}')">${total ? 'Ya le pagué ' + money(total) : 'Marca lo que le pagaste'}</button>`) : ''}
-      ${history.map(p => { const n = Object.keys(p.citas).length; return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;font-size:.82rem;color:var(--ok)"><span>✓ Pagado ${money(p.total)} el ${h(fmtDate(p.fecha))} · ${h(p.medio)} · ${n} cita${n === 1 ? '' : 's'}</span>${canPay() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.undo('${h(key)}','${h(p.id)}')">Deshacer</button>` : ''}</div>`; }).join('')}
+      ${_adding === key ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><input id="trExConcepto" aria-label="Concepto" maxlength="80" placeholder="¿Por qué? Ej.: paciente de noviembre" style="${FS};flex:1;min-width:190px"><input id="trExValor" aria-label="Valor" inputmode="numeric" placeholder="Valor" style="${FS};width:110px"><input type="date" id="trExFecha" aria-label="Fecha" value="${m === today().slice(0, 7) ? today() : m + '-' + String(new Date(+m.slice(0, 4), +m.slice(5), 0).getDate())}" max="${today()}" style="${FS}"><button type="button" class="btn btn-teal btn-sm" onclick="PanelTrainers.saveExtra('${h(key)}')">Agregar</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.startExtra('')">Cancelar</button></div>` : ''}
+      ${history.map(p => { const n = Object.keys(p.citas).length; return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;font-size:.82rem;color:var(--ok)"><span>✓ Pagado ${money(p.total)} el ${h(fmtDate(p.fecha))} · ${h(p.medio)} · ${n} concepto${n === 1 ? '' : 's'}</span>${canPay() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.undo('${h(key)}','${h(p.id)}')">Deshacer</button>` : ''}</div>`; }).join('')}
       ${miss?.length ? `<div style="margin-top:8px;font-size:.82rem;color:#b45309">${miss.length} cita${miss.length === 1 ? '' : 's'} de sus pacientes sin comisión anotada: ${miss.map(c => h(c.nombre) + ' (' + h(fmtDate(day(c))) + ')').join(', ')} <button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.addMissing('${h(key)}')">Anotar</button></div>` : ''}
       ${older.length ? `<div style="margin-top:8px;font-size:.82rem;color:#b45309">De meses anteriores le debes ${money(older.reduce((s, x) => s + x.monto, 0))} <button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.setMonth('${older[0].fecha.slice(0, 7)}')">Ver ${h(monthName(older[0].fecha.slice(0, 7)))}</button></div>` : ''}
-      ${t && canPay() ? `<div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.edit('${h(key)}')">Editar</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.toggle('${h(key)}')">${t.activo === false ? 'Activar' : 'Desactivar'}</button></div>` : ''}</div>`;
+      ${t && canPay() ? `<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.startExtra('${h(key)}')">+ Agregar monto</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.edit('${h(key)}')">Editar</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelTrainers.toggle('${h(key)}')">${t.activo === false ? 'Activar' : 'Desactivar'}</button></div>` : ''}</div>`;
   }
   function render() {
     const host = $('trainersPanel'); if (!host) return;
@@ -180,7 +203,7 @@
       ${_editing ? formHtml(_editing === 'nuevo' ? null : byId(_editing)) : ''}
       ${trainers.map(t => cardHtml(t.id, t, com[t.id] || [], miss[t.id])).join('')}${others.map(k => cardHtml(k, null, com[k])).join('')}
       ${!trainers.length && !others.length && !_editing ? '<div class="empty" style="padding:24px">Aún no hay entrenadores. Regístralos con su nombre y teléfono para elegirlos en cada cita.</div>' : ''}
-      <p style="font-size:.78rem;color:var(--muted)">La comisión ya se resta en Finanzas en la fecha de la cita. Al marcar el pago no la registres también como egreso.</p>`;
+      <p style="font-size:.78rem;color:var(--muted)">La comisión ya se resta en Finanzas en la fecha de la cita, y los montos agregados, en la fecha que les pongas. Al marcar el pago no la registres también como egreso.</p>`;
   }
   function edit(id) { if (id && id !== 'nuevo' && !canPay()) return; _editing = id; render(); if (id) $('trNombre')?.focus(); }
   function saveForm() {
@@ -192,7 +215,7 @@
   // Nueva cita muestra la lista al día, sin borrar lo que ya se eligió.
   function refreshBooking() { if (!$('ncRefQuien')?.value) global.PanelReferralPayments?.resetNew?.(); }
   function check(key, id, on) { _checks[key + '|' + id] = on; render(); }
-  function startPay(key) { _paying = key; render(); }
+  function startPay(key) { _paying = key; _adding = ''; render(); }
   function pay(key) {
     if (!canPay()) return;
     const paid = paidIds(key), pending = (commissions()[key] || []).filter(x => x.fecha.startsWith(month()) && !paid.has(x.id)), sel = selected(key, pending), fecha = $('trFecha').value;
@@ -209,5 +232,5 @@
   }
   function open() { global.showView?.('comisiones'); setTimeout(() => global.PanelCommissionsHub?.setTab?.('entrenadores'), 60); }
 
-  global.PanelTrainers = Object.freeze({ PLAN, planFee, planBonus, onType, list, active, byId, label, rateText, save, keyOf, commissions, trainerOfPatient, everyVisit, missing, addMissing, render, setMonth, edit, saveForm, toggle, check, startPay, pay, undo, open });
+  global.PanelTrainers = Object.freeze({ extras, startExtra, saveExtra, removeExtra, PLAN, planFee, planBonus, onType, list, active, byId, label, rateText, save, keyOf, commissions, trainerOfPatient, everyVisit, missing, addMissing, render, setMonth, edit, saveForm, toggle, check, startPay, pay, undo, open });
 })(window);

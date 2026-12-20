@@ -145,7 +145,7 @@
     const denom = inMonth.filter(c => !isCourtesy(c)).length;
     const cancelacion = denom ? cancelled.length / denom * 100 : 0;
 
-    const referidos = global.PanelReferralPayments?.items?.(month + '-01', month + '-31') || [];
+    const referidos = global.PanelReferralPayments?.items?.(month + '-01', month + '-31')?.filter(x => !x.extra) || [];
     const first = firstVisits(all);
     const nuevos = Object.values(first).filter(c => ym(c.fecha) === month).map(c => {
       // Origen: el de la primera cita; si no lo tiene, el que tenga otra cita del paciente.
