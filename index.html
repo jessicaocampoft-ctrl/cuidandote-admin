@@ -3304,7 +3304,7 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
           <div class="form-grid">
             <div class="field">
               <label>Nombre *</label>
-              <input type="text" id="nc2Name" placeholder="Dejar vacío para usar el nombre de la primera persona">
+              <input type="text" id="nc2Name" placeholder="Su nombre, o escribe: Esposo, Hija…">
             </div>
             <div class="field">
               <label>Teléfono</label>
@@ -3348,10 +3348,10 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
           </div>
           <!-- Hora calculada automáticamente -->
           <div id="ncDuoTimeWrap" style="display:none;margin-top:10px;padding:10px 14px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.2);border-radius:8px">
-            <div style="font-size:.75rem;color:#7c3aed;font-family:var(--font-m);margin-bottom:6px">🕐 Hora calculada automáticamente (justo después del primer turno)</div>
+            <div style="font-size:.75rem;color:#7c3aed;font-family:var(--font-m);margin-bottom:8px">🕐 Hora de la segunda persona</div><div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px"><button type="button" id="ncDuoSame" aria-pressed="false" onclick="PanelAppointmentCreate.setDuoSameTime(true)" style="border:1px solid #7c3aed;border-radius:99px;padding:6px 13px;font:600 .78rem var(--font-b);cursor:pointer;background:transparent;color:#7c3aed">A la misma hora</button><button type="button" id="ncDuoAfter" aria-pressed="true" onclick="PanelAppointmentCreate.setDuoSameTime(false)" style="border:1px solid #7c3aed;border-radius:99px;padding:6px 13px;font:600 .78rem var(--font-b);cursor:pointer;background:#7c3aed;color:#fff">Después de la primera</button></div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <span id="ncDuoTimeDisplay" style="font-size:1.1rem;font-weight:700;color:#7c3aed;font-family:var(--font-h)">--:--</span>
-              <span style="font-size:.78rem;color:var(--muted)">— puedes ajustar si hay pausa</span>
+              <span style="font-size:.78rem;color:var(--muted)">— puedes ajustarla aquí</span>
               <input type="time" id="nc2Time" style="padding:5px 10px;border:1px solid rgba(139,92,246,.3);border-radius:8px;background:var(--bg);color:var(--text);font-family:var(--font-b);font-size:.85rem;outline:none" oninput="_syncDuoTimeDisplay()">
             </div>
           </div>
@@ -13438,7 +13438,7 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="js/modules/professionals.js?v=20261216-jessica-defecto"></script>
   <script src="js/modules/reactivation.js?v=20261217-m7b"></script>
   <script src="js/modules/patient-origin.js?v=20261206-origen2"></script>
-  <script src="js/modules/appointment-create.js?v=20261219-entrenadores"></script>
+  <script src="js/modules/appointment-create.js?v=20261221-acompanante"></script>
   <script src="js/modules/appointment-edit.js?v=20261216-pago-auto-bonos"></script>
 <script src="js/modules/team.js?v=20261219-dos-franjas"></script>
   <script src="js/modules/database.js?v=20261103-resilient-booking"></script>

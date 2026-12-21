@@ -310,10 +310,37 @@ async function _saveOrigin(citaId, origen, problems) {
   }
 }
 
+// ---------- acompañante (esposo, hijo…) a la misma hora ----------
+// El servidor no crea dos citas con el mismo nombre, día y hora: el acompañante necesita su propio nombre.
+const _RELATIONS = /^(?:(?:su|mi|el|la|un|una)\s+)?(espos[oa]|novi[oa]|pareja|hij[oa]|herman[oa]|mam[aá]|pap[aá]|madre|padre|ti[oa]|prim[oa]|abuel[oa]|niet[oa]|sobrin[oa]|suegr[oa]|cuñad[oa]|yerno|nuera|amig[oa]|acompañante|familiar)$/i;
+function _companionName(raw, main) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!text) return `Acompañante de ${main}`;
+  const rel = text.match(_RELATIONS);
+  if (!rel) return text;
+  const word = rel[1].toLowerCase();
+  return `${word.charAt(0).toUpperCase()}${word.slice(1)} de ${main}`;
+}
+function _isRelation(raw) { return _RELATIONS.test(String(raw || '').replace(/\s+/g, ' ').trim()); }
+function _alreadyBooked(name, date, time) {
+  const n = String(name || '').toLowerCase().trim();
+  return (allData.citas || []).some(c => c.estado !== 'Cancelada' && c.estadoCita !== 'CANCELADA' && !esRegistroServ(c.servicio)
+    && String(c.nombre || '').toLowerCase().trim() === n && normDate(c.fecha) === date && c.hora === time);
+}
+let _duoSameTime = false;
+function setDuoSameTime(on) {
+  _duoSameTime = !!on;
+  [['ncDuoAfter', !_duoSameTime], ['ncDuoSame', _duoSameTime]].forEach(([id, active]) => {
+    const b = document.getElementById(id); if (!b) return;
+    b.style.background = active ? '#7c3aed' : 'transparent'; b.style.color = active ? '#fff' : '#7c3aed'; b.setAttribute('aria-pressed', String(active));
+  });
+  _updateDuoTime();
+}
+
 async function submitAdminBookingMulti() {
   if (_submittingBooking) return;
 
-  const name = document.getElementById('ncName').value.trim();
+  let name = document.getElementById('ncName').value.trim();
   const serv = document.getElementById('ncService').value;
   const mod  = document.getElementById('ncMod').value;
   if (!name || !serv) { toast('Completa los campos obligatorios (*)','err'); return; }
@@ -340,6 +367,24 @@ async function submitAdminBookingMulti() {
     if (isMidnightTime(document.getElementById('recHora')?.value)) { updateTimeHelp('recHora','recTimeHelp'); toast('Esa hora es de medianoche. Para citas al mediodía usa 12:00.', 'err'); return; }
     fechas = _calcRecDates();
     if (fechas.length === 0) { toast('Configura la recurrencia', 'err'); return; }
+  }
+
+  // La misma persona ya tiene cita a esa hora: puede ser para un acompañante.
+  const repetidas = fechas.filter(f => _alreadyBooked(name, f.date, f.time));
+  if (repetidas.length) {
+    const cuando = repetidas.map(f => `${f.date} a las ${f.time}`).join(', ');
+    const quien = prompt(`${name} ya tiene cita el ${cuando}.\n\nSi esta es para un acompañante, escribe su nombre o quién es (por ejemplo: Esposo).`, '');
+    if (quien === null) { toast('No se guardó: ' + name + ' ya tiene cita a esa hora', 'warn'); return; }
+    const titular = name, acompanante = _companionName(quien, titular);
+    if (fechas.some(f => _alreadyBooked(acompanante, f.date, f.time))) { toast(`${acompanante} también tiene cita a esa hora. Escribe otro nombre.`, 'err'); return; }
+    name = acompanante;
+    document.getElementById('ncName').value = name;
+    const conPaquete = !!document.getElementById('ncPackageLink')?.value, conBono = !!global.PanelGiftVouchers?.selectedForBooking?.();
+    if ((conPaquete || conBono) && !confirm(`Esta cita está usando ${conPaquete ? 'el paquete' : 'el bono'} de ${titular}.\n\n¿Descontar también de ahí la sesión de ${name}?`)) {
+      if (conPaquete) selectPackageForAppointment('');
+      if (conBono) global.PanelGiftVouchers.selectForBooking('');
+      toast('Quité el paquete o bono. Revisa el precio y vuelve a guardar.', 'warn'); return;
+    }
   }
 
   _submittingBooking = true;
@@ -401,9 +446,16 @@ async function submitAdminBookingMulti() {
   // Validar segunda persona si está activa
   let duoData = null;
   if (_duoActive) {
-    const name2  = (document.getElementById('nc2Name').value||'').trim() || name;
+    const raw2   = (document.getElementById('nc2Name').value||'').trim();
     const serv2  = document.getElementById('nc2Service').value;
     const time2  = document.getElementById('nc2Time').value;
+    const mismaHora = fechas.some(f => f.time === time2);
+    let name2 = raw2 || name;
+    if (_isRelation(raw2) || (mismaHora && name2.toLowerCase() === name.toLowerCase())) name2 = _companionName(_isRelation(raw2) ? raw2 : '', name);
+    if (time2 && fechas.some(f => _alreadyBooked(name2, f.date, time2))) {
+      toast(`${name2} ya tiene cita a esa hora. Cambia el nombre o la hora de la segunda persona.`, 'err');
+      restoreSubmitButton(); return;
+    }
     if (!serv2 || !time2) {
       toast('Completa servicio y hora de la segunda persona', 'err');
       _submittingBooking = false; btn.disabled = false;
@@ -541,7 +593,7 @@ function _updateDuoTime() {
 
   const durMins = _getServiceDurationJS(serv1) + (mod1 === 'Domicilio' ? 30 : 0);
   const [h, m] = time1.split(':').map(Number);
-  const total   = h * 60 + m + durMins;
+  const total   = h * 60 + m + (_duoSameTime ? 0 : durMins);
   const h2 = Math.floor(total / 60) % 24;
   const m2 = total % 60;
   const t2 = `${String(h2).padStart(2,'0')}:${String(m2).padStart(2,'0')}`;
@@ -837,6 +889,7 @@ function clearNuevaCita() {
   _selectedServices = [];
   _renderServiceChips();
   _clearDuo();
+  setDuoSameTime(false);
   document.getElementById('ncAbonoCheck').checked = false;
   document.getElementById('ncAbonoMonto').value   = '';
   document.getElementById('ncAbonoFecha').value   = '';
@@ -977,6 +1030,7 @@ function agendarDesdeSeg(encNombre, encTel, encEmail) {
     agendarDesdePaciente,
     toggleNcAddress,
     _updateDuoTime,
+    setDuoSameTime,
     checkDomicilioWarn,
     updateSesionesInfo,
     calcConvenio,
