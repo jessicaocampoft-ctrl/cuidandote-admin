@@ -18,7 +18,7 @@
   const METHODS = ['Transferencia', 'Efectivo', 'Nequi', 'Daviplata', 'Tarjeta', 'Otro'];
   const FS = 'background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.84rem;padding:7px 9px;outline:none';
   const FSW = FS + ';width:100%;box-sizing:border-box;min-width:0';
-  let _form = false, _showUsed = false, _busy = false, _selected = '', _dismissed = false;
+  let _form = false, _showUsed = false, _busy = false, _selected = '', _dismissed = false, _marking = '';
 
   const $ = id => document.getElementById(id);
   const h = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -93,6 +93,40 @@
     b.usos = (b.usos || []).filter(u => String(u.citaId) !== String(citaId));
     put(b); refresh(); refreshDetail(citaId);
     notify('Cita desvinculada del bono');
+  }
+
+  // ---------- marcar como usado a mano ----------
+  // Citas ya hechas de quien recibe o de quien compró, desde la compra. Vincular la cita evita sumar dos veces el dinero.
+  function doneAppointments(b) {
+    const from = dateOf(b.fechaCompra), to = todayStr();
+    return citas().filter(c => { const f = dateOf(c.fecha); return f && f >= from && f <= to && !cancelled(c) && !/no.?(asisti|show)/i.test(String(c.estadoCita || c.estado || '')) && !forAppointment(c) && (matches(b, c) || matches({ beneficiario: b.comprador }, c)); })
+      .sort((x, y) => (dateOf(x.fecha) + (x.hora || '')).localeCompare(dateOf(y.fecha) + (y.hora || '')));
+  }
+  function startMark(id) { _marking = id || ''; refresh(); }
+  function markWithAppointment(id, citaId) {
+    const r = use(id, citaById(citaId));
+    if (!r.ok) { notify(r.error, 'err'); return; }
+    _marking = ''; refresh(); notify(`Bono ${id} marcado como usado`);
+  }
+  function markUsed(id) {
+    const fecha = dateOf($('grUsoFecha')?.value), b = get(id); if (!b) return;
+    if (!fecha || fecha > todayStr() || fecha < dateOf(b.fechaCompra)) { notify('Revisa la fecha en que se usó', 'err'); return; }
+    const r = use(id, { id: 'manual-' + Date.now().toString(36), fecha });
+    if (!r.ok) { notify(r.error, 'err'); return; }
+    _marking = ''; refresh(); notify(`Bono ${id} marcado como usado`);
+    if (typeof logChange === 'function') logChange('Bono regalo', `${id} marcado como usado el ${fecha}`);
+  }
+  const isManual = u => String(u.citaId).startsWith('manual-');
+  function undoUsed(id, useId) {
+    const b = get(id); if (!b || !confirm('¿Deshacer? El bono vuelve a quedar sin usar.')) return;
+    b.usos = (b.usos || []).filter(u => String(u.citaId) !== String(useId)); put(b); refresh();
+  }
+  function markHtml(b) {
+    const list = doneAppointments(b);
+    return `<div style="flex-basis:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--s2);font-size:.8rem">
+      ${list.length ? `<b>¿En qué cita lo usó?</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 10px">${list.map(c => `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelGiftVouchers.markWithAppointment('${h(b.id)}','${h(c.id)}')">${h(dateOf(c.fecha))} ${h(c.hora || '')} · ${h(c.nombre)} · ${h(c.servicio || '')}</button>`).join('')}</div><b>Si no es ninguna, ¿qué día lo usó?</b>` : '<b>¿Qué día lo usó?</b>'}
+      <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-top:7px"><input type="date" id="grUsoFecha" aria-label="Fecha en que se usó" value="${todayStr()}" min="${h(dateOf(b.fechaCompra))}" max="${todayStr()}" style="${FS}"><button type="button" class="btn btn-teal btn-sm" onclick="PanelGiftVouchers.markUsed('${h(b.id)}')">Guardar como usado</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelGiftVouchers.startMark('')">Cancelar</button></div>
+    </div>`;
   }
 
   // ---------- ingreso (lo usa PanelPackageIncome) ----------
@@ -178,22 +212,24 @@
   // ---------- Hoy ----------
   function row(b) {
     const st = status(b), left = remaining(b);
-    const uses = activeUses(b).map(u => { const c = citaById(u.citaId); return `${dateOf(c ? c.fecha : u.fecha)} ${h(c ? c.hora : u.hora || '')}`; });
+    const uses = activeUses(b).map(u => { if (isManual(u)) return `${h(dateOf(u.fecha))} (marcado a mano${u.por ? ' por ' + h(u.por) : ''}) <a href="#" onclick="event.preventDefault();PanelGiftVouchers.undoUsed('${h(b.id)}','${h(u.citaId)}')" style="color:var(--muted)">Deshacer</a>`; const c = citaById(u.citaId); return `${dateOf(c ? c.fecha : u.fecha)} ${h(c ? c.hora : u.hora || '')}`; });
     const inv = inviteUrl(b), buy = buyerUrl(b);
     return `<div style="border:1px solid var(--border);border-left:3px solid ${COLOR[st]};border-radius:9px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
       <div style="min-width:220px;flex:1">
         <b>🎁 ${h(b.beneficiario?.nombre)}</b> <span style="font-size:.72rem;color:${COLOR[st]};font-weight:700">· ${LABEL[st]}</span>
         <div style="font-size:.76rem;color:var(--muted);margin-top:3px">Regalo de <b>${h(b.comprador?.nombre)}</b>${b.comprador?.telefono ? ' · ' + h(b.comprador.telefono) : ''} · ${h(b.id)}</div>
         <div style="font-size:.76rem;margin-top:3px">${h(b.servicio)} · ${Number(b.sesiones || 1) > 1 ? `${left} de ${b.sesiones} sesiones por usar` : (left ? 'sin usar' : '1 sesión')} · ${money(b.valor)} (${h(b.medioPago || '')}, ${h(dateOf(b.fechaCompra))})${b.vence ? ' · vence ' + h(dateOf(b.vence)) : ''}</div>
-        ${uses.length ? `<div style="font-size:.74rem;color:#2563eb;margin-top:3px">Cita${uses.length > 1 ? 's' : ''}: ${uses.join(', ')}</div>` : ''}
+        ${uses.length ? `<div style="font-size:.74rem;color:#2563eb;margin-top:3px">Usos: ${uses.join(', ')}</div>` : ''}
         ${b.nota ? `<div style="font-size:.72rem;color:var(--muted);margin-top:3px;font-style:italic">"${h(b.nota)}"</div>` : ''}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${left > 0 && st !== 'ANULADO' ? `<button type="button" class="btn btn-primary btn-sm" onclick="PanelGiftVouchers.schedule('${h(b.id)}')">📅 Agendar</button>` : ''}
+        ${left > 0 && st !== 'ANULADO' ? `<button type="button" class="btn btn-teal btn-sm" onclick="PanelGiftVouchers.startMark('${h(b.id)}')">✓ Ya se usó</button>` : ''}
         ${left > 0 && inv && st !== 'ANULADO' ? `<a class="btn btn-ghost btn-sm" href="${h(inv)}" target="_blank" rel="noopener">WhatsApp beneficiario</a>` : ''}
         ${buy && st !== 'ANULADO' ? `<a class="btn btn-ghost btn-sm" href="${h(buy)}" target="_blank" rel="noopener">WhatsApp comprador</a>` : ''}
         ${st !== 'ANULADO' && !activeUses(b).length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelGiftVouchers.annul('${h(b.id)}')">Anular</button>` : ''}
       </div>
+      ${_marking === b.id && left > 0 ? markHtml(b) : ''}
     </div>`;
   }
   function renderSection(open) {
@@ -215,7 +251,7 @@
   async function sync(manual) {
     if (global.PanelStorage?._flushKV && await global.PanelStorage._flushKV() === false) { if (manual) notify('No hay conexión para actualizar', 'err'); return; }
     await global.PanelStorage?.loadAdminKV?.();
-    if (manual || !_form) refresh();
+    if (manual || (!_form && !_marking)) refresh();
   }
 
   // ---------- Nueva cita ----------
@@ -296,7 +332,7 @@
 
   global.PanelGiftVouchers = Object.freeze({
     START, all, get, remaining, status, forBeneficiary, forAppointment, use, unlink, entries, received, coveredIds, financialSummary,
-    renderSection, refresh, openForm, toggleUsed, sync, save, annul, schedule,
+    renderSection, refresh, openForm, toggleUsed, sync, save, annul, schedule, startMark, markUsed, markWithAppointment, undoUsed,
     refreshForBooking, selectForBooking, selectedForBooking, bookingNotes, resetBooking,
     detailHtml, linkExisting, _test: { put, inviteUrl, buyerUrl, perSession }
   });

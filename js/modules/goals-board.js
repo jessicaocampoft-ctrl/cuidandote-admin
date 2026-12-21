@@ -262,6 +262,29 @@
     return { month, c, g, m, man, gate, rows, gift, bonos, michBonusRaw, comisiones, ft, payout };
   }
 
+  // ---------- lo que Finanzas descuenta ----------
+  // Comisión automática por paciente nuevo del equipo, en la fecha de su primera cita. No cambia meses anteriores a diciembre de 2026.
+  const AUTO_START = '2026-12';
+  function autoReferrals(from, to) {
+    const out = [], fee = config().newPatientFee, day = c => String(c.fecha).slice(0, 10);
+    let mo = ym(from) < AUTO_START ? AUTO_START : ym(from);
+    const last = [ym(to), ...citas().map(c => ym(c.fecha)).filter(x => /^\d{4}-\d{2}$/.test(x))].reduce((a, b) => (b > a ? b : a), AUTO_START);
+    for (; mo <= ym(to) && mo <= last; mo = nextMonth(mo)) metrics(mo).nuevosPagados.filter(n => !n.conReferido && day(n.cita) >= from && day(n.cita) <= to).forEach(n => {
+      const p = PEOPLE.find(x => x.origin === n.origen);
+      if (p && fee > 0) out.push({ auto: true, cita: n.cita, fecha: day(n.cita), quien: p.name, entrenadorId: '', tipo: 'valor', valor: fee, monto: fee, pagada: true });
+    });
+    return out;
+  }
+  function nextMonth(m) { const [y, n] = m.split('-').map(Number); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; }
+  // Pago del mes al equipo, sin los referidos que ya se restaron del ingreso.
+  function teamCost(month, until) {
+    if (month < AUTO_START) return null;
+    const d = compute(month), total = d.payout.reduce((s, p) => s + p.total, 0), names = d.payout.map(p => p.name);
+    const noted = (global.PanelReferralPayments?.items?.(month + '-01', until) || []).filter(x => !x.extra && !x.entrenadorId && x.pagada && names.includes(x.quien));
+    const already = autoReferrals(month + '-01', until).concat(noted).reduce((s, x) => s + x.monto, 0);
+    return { total, already, rest: total - already };
+  }
+
   // ---------- render ----------
   const fmtVal = r => r.money ? money(r.value) : r.pct ? (Math.round(r.value * 10) / 10) + '%' : String(r.value);
   const fmtGoal = (r, v) => r.money ? money(v) : r.pct ? '≤' + v + '%' : String(v);
@@ -533,5 +556,5 @@
     global.renderComisiones = function () { const out = prior.apply(this, arguments); setTimeout(render, 0); return out; };
   }
 
-  global.PanelGoalsBoard = Object.freeze({ render, compute, metrics, csv, exportCsv, saveManual, saveConfig, closeMonth, reopen, DEFAULTS });
+  global.PanelGoalsBoard = Object.freeze({ autoReferrals, teamCost, render, compute, metrics, csv, exportCsv, saveManual, saveConfig, closeMonth, reopen, DEFAULTS });
 })(window);

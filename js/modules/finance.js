@@ -87,6 +87,17 @@ function renderFinanzas() {
     if (barPct) barPct.textContent = p + '%';
     if (barTxt) barTxt.textContent = '$' + cobradoMes.toLocaleString('es-CO') + ' de $' + meta.toLocaleString('es-CO');
   }
+  const teamEl = document.getElementById('metaEquipoFin');
+  const team = teamEl && global.PanelGoalsBoard?.teamCost?.(`${y}-${String(m).padStart(2,'0')}`, today());
+  if (teamEl) {
+    const peso = v => (v < 0 ? '− $' : '$') + Math.abs(Math.round(v)).toLocaleString('es-CO');
+    const queda = team ? cobradoMes - team.rest : 0;
+    teamEl.innerHTML = team ? `<div style="height:1px;background:var(--border);margin:14px 0 10px"></div><div style="display:flex;flex-direction:column;gap:8px">
+      ${resRow('Entró este mes (ya sin referidos)', peso(cobradoMes), '')}
+      ${resRow('Pago al equipo del mes', '− ' + peso(team.rest), 'color:#7c3aed')}
+      ${resRow('Te queda después del equipo', peso(queda), 'font-weight:700;color:' + (queda >= 0 ? 'var(--primary)' : '#ef4444'))}
+      <div style="font-size:.74rem;color:var(--muted);line-height:1.5">Pago al equipo: fijo del mes completo, bonos, demás comisiones y entrenamiento funcional, según la liquidación. ${team.already > 0 ? `Los referidos del equipo (${peso(team.already)}) ya están restados arriba.` : ''} Falta restar tus demás gastos.</div></div>` : '';
+  }
 
   // ── Gráfico últimos 6 meses ──
   const chartEl     = document.getElementById('finChart');
@@ -117,7 +128,7 @@ function renderFinanzas() {
       const isCurrent = t.m === m && t.y === y;
       return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;height:100%">
         <div style="font-family:var(--font-m);font-size:.62rem;color:var(--primary);text-align:center;margin-bottom:3px;white-space:nowrap">${t.total > 0 ? '$'+Math.round(t.total/1000)+'k' : ''}</div>
-        <div class="chart-bar ${isCurrent?'current':''}" style="width:100%;height:${pct}%;min-height:${t.total>0?'6px':'2px'}" title="$${t.total.toLocaleString('es-CO')}"></div>
+        <div class="chart-bar ${isCurrent?'current':''}" style="flex:none;width:100%;height:${Math.round(pct * .85)}%;min-height:${t.total>0?'6px':'2px'}" title="$${t.total.toLocaleString('es-CO')}"></div>
       </div>`;
     }).join('');
   }
