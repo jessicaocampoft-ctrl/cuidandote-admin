@@ -159,6 +159,15 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-b);min-height
 .team-card-hint{margin-top:7px;color:var(--primary-h);font-size:.78rem;font-weight:700}
 .team-hours{margin-top:8px;border:1px solid var(--border);border-radius:9px;padding:7px 10px;font-size:.8rem;cursor:default}
 .team-hours summary{cursor:pointer}
+.club-card{margin-bottom:16px;padding:16px 18px}
+.club-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+.club-head h3{margin:0;font-family:var(--font-d,serif);font-size:1.15rem}
+.club-head span{font-size:.82rem;color:var(--muted)}
+.club-sub{margin:12px 0 6px;font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.club-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:9px;margin-bottom:6px;font-size:.84rem}
+.club-badge{font-size:.68rem;background:#E6F6F3;color:#1E6B60;border-radius:99px;padding:2px 8px;font-weight:700}
+.club-details{margin-top:10px}.club-details summary{cursor:pointer;font-weight:600;font-size:.86rem}
+.club-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:10px}
 .team-hours ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto}
 .team-hours li{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .team-hours li em{color:var(--muted);font-size:.72rem}
@@ -2011,6 +2020,8 @@ button:disabled{cursor:not-allowed;opacity:.58}
           </button>
         </div>
       </div>
+
+      <div id="clubBox"></div>
 
       <!-- Alerta cita próxima -->
       <div class="alert-banner" id="upcomingAlert">
@@ -13470,6 +13481,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/modules/trainer-payments.js?v=20261220-monto-extra"></script>
 <script src="js/modules/referral-payments.js?v=20261221-equipo"></script>
 <script src="js/modules/auto-payment.js?v=20261216-pago-auto"></script>
+<script src="js/modules/club.js?v=20261222-club"></script>
 <script src="js/modules/goals-board.js?v=20261221-equipo"></script>
 <script src="js/modules/patient-search.js"></script>
 <script src="js/modules/patient-records.js"></script>
