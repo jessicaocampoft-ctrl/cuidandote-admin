@@ -121,6 +121,7 @@ function renderPacientes() {
       <td>
         <div style="display:flex;gap:5px;flex-wrap:wrap">
           <button class="btn btn-ghost btn-sm" onclick="verHistorialPac(${idx})">Historial</button>
+          ${global.PanelReceipts?.button([p.nombre, ...p.nombres.filter(n => n !== p.nombre)]) || ''}
           ${waBtn(p.telefono,p.nombre,'','','','WA')}
           <button class="btn btn-ghost btn-sm" onclick="seguimientoWA('${p.telefono||''}','${p.nombre.replace(/'/g,"\\'")}','${(p.ultimoServicio||'').replace(/'/g,"\\'")}')">💬</button>
           ${(()=>{const u=waEncuesta(p.telefono,p.nombre);return u?`<a href="${u}" target="_blank" class="btn btn-ghost btn-sm" title="Enviar encuesta de satisfacción por WhatsApp">\u2B50 Encuesta</a>`:''})()}
@@ -155,6 +156,7 @@ function _renderHistorial(nombre, citas) {
       <p style="color:var(--muted);font-size:.85rem;margin:0">${citas.length} cita(s) registrada(s)</p>
       <button class="btn btn-teal btn-sm" onclick="agendarDesdePaciente('${encodeURIComponent(nombre)}','${encodeURIComponent(ref.telefono||'')}','${encodeURIComponent(ref.email||'')}')">+ Nueva cita para ${nombre.split(' ')[0]}</button>
       <button class="btn btn-ghost btn-sm" onclick="exportarHistorialPaciente('${nombre.replace(/'/g,"\\'")}')">📥 CSV</button>
+      ${global.PanelReceipts?.button([nombre, ...new Set(citas.map(c => c.nombre).filter(n => n !== nombre))]) || ''}
     </div>
     ${citas.map(c => `
     <div style="padding:12px;background:var(--s2);border-radius:8px;margin-bottom:8px;border:1px solid var(--border)">
