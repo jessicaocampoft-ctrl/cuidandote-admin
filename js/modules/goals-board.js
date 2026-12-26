@@ -288,7 +288,7 @@
     const allItems = global.PanelReferralPayments?.items?.(month + '-01', until) || [];
     const noted = allItems.filter(x => !x.extra && !x.entrenadorId && x.pagada && names.includes(x.quien));
     // Entrenadores y otras personas: ya se restan de lo que entró (no son parte del pago al equipo).
-    const entrenadores = allItems.filter(x => !noted.includes(x)).map(x => ({ quien: x.quien, entrenador: !!x.entrenadorId,
+    const entrenadores = allItems.filter(x => !noted.includes(x)).map(x => ({ quien: x.quien, entrenador: !!x.entrenadorId || (k => !!k && !String(k).startsWith('n_'))(global.PanelTrainers?.keyOf?.(x)),
       concepto: x.extra ? (x.cita && x.cita.nombre) || 'Monto agregado' : x.tipo === 'plan' ? `Plan ${x.paquete || ''} de ${(x.cita && x.cita.nombre) || ''}`.replace(/\s+/g, ' ') : `Referido: ${(x.cita && x.cita.nombre) || ''}`,
       fecha: x.fecha || '', monto: x.monto }));
     const refs = autoReferrals(month + '-01', until).concat(noted);
