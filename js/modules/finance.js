@@ -96,6 +96,26 @@ function renderFinanzas() {
       ${resRow('Entró este mes (ya sin referidos)', peso(cobradoMes), '')}
       ${resRow('Comisiones y bonos del equipo', '− ' + peso(team.rest), 'color:#7c3aed')}
       ${resRow('Te queda después de comisiones', peso(queda), 'font-weight:700;color:' + (queda >= 0 ? 'var(--primary)' : '#ef4444'))}
+      ${(() => {
+        const e = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const line = (a, b, style) => `<div style="display:flex;justify-content:space-between;gap:12px;font-size:.8rem;padding:3px 0;${style || ''}"><span>${a}</span><span style="white-space:nowrap">${b}</span></div>`;
+        const people = (team.detail || []).map(p => `<div style="margin-top:8px"><div style="font-weight:700;font-size:.82rem">${e(p.name)} · ${peso(p.items.reduce((s, x) => s + x.monto, 0))}</div>${p.items.map(x => line(`${e(x.concepto)}${x.detalle ? ` <small style="color:var(--muted)">(${e(x.detalle)})</small>` : ''}`, peso(x.monto))).join('')}</div>`).join('');
+        const refs = team.already > 0 ? `<div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:6px">${line('<b>Menos referidos del equipo, ya restados arriba</b>', '− ' + peso(team.already))}${(team.referidos || []).map(r => line(`<small style="color:var(--muted)">${e(r.quien)}: ${e(r.paciente)}${r.fecha ? ' · ' + e(r.fecha) : ''}</small>`, `<small style="color:var(--muted)">${peso(r.monto)}</small>`)).join('')}</div>` : '';
+        const tot = line('<b>Total que se descuenta</b>', '<b>− ' + peso(team.rest) + '</b>', 'border-top:1px solid var(--border);margin-top:8px;padding-top:6px;color:#7c3aed');
+        return people || refs ? `<details open style="background:var(--s2,#f7fafa);border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;font-size:.8rem;font-weight:600">Qué se está descontando</summary>${people || '<div style="font-size:.8rem;color:var(--muted);margin-top:6px">Este mes no hay comisiones ni bonos.</div>'}${refs}${tot}</details>` : '';
+      })()}
+      ${(() => {
+        const metas = team.metas || [];
+        if (!metas.length) return '';
+        const e = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const gateTxt = team.gate ? `<div style="font-size:.76rem;color:#15803d;margin-top:4px">Las ventas del mes (${peso(team.ventas)}) ya pasaron el mínimo de ${peso(team.salesGate)}: los bonos ganados se pagan.</div>`
+          : `<div style="font-size:.76rem;color:#b45309;margin-top:4px">Los bonos solo se pagan si las ventas del mes llegan a ${peso(team.salesGate)}. Van ${peso(team.ventas)}.</div>`;
+        const byPerson = [...new Set(metas.map(x => x.person))].map(name => `<div style="margin-top:10px"><div style="font-weight:700;font-size:.82rem">${e(name)}</div>
+          <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:.76rem;margin-top:4px"><thead><tr style="color:var(--muted);text-align:left"><th style="padding:3px 6px">Meta</th><th style="padding:3px 6px">Lleva</th><th style="padding:3px 6px">Mín. · Obj. · Sobres.</th><th style="padding:3px 6px">Bono obj. · sobres.</th><th style="padding:3px 6px">Cómo va</th></tr></thead><tbody>
+          ${metas.filter(x => x.person === name).map(x => `<tr style="border-top:1px solid var(--border)"><td style="padding:4px 6px">${e(x.label)}</td><td style="padding:4px 6px"><b>${e(x.value)}</b></td><td style="padding:4px 6px;white-space:nowrap">${[x.min, x.obj, x.sob].filter(Boolean).map(e).join(' · ')}</td><td style="padding:4px 6px;white-space:nowrap">${x.bonoObj || x.bonoSob ? [x.bonoObj, x.bonoSob].filter(Boolean).map(peso).join(' · ') : '—'}</td><td style="padding:4px 6px;white-space:nowrap"><span style="color:${x.color};font-weight:700">${e(x.nivel)}</span>${x.bono > 0 ? ` · ${team.gate ? 'gana' : 'ganaría'} ${peso(x.bono)}` : ''}</td></tr>`).join('')}
+          </tbody></table></div></div>`).join('');
+        return `<details style="background:var(--s2,#f7fafa);border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;font-size:.8rem;font-weight:600">Metas y bonos activos del equipo</summary>${gateTxt}${byPerson}</details>`;
+      })()}
       <div style="font-size:.74rem;color:var(--muted);line-height:1.5">Comisiones, bonos y entrenamiento funcional del mes, según la liquidación. Los sueldos fijos no están restados. ${team.already > 0 ? `Los referidos del equipo (${peso(team.already)}) ya están restados arriba.` : ''} Faltan los sueldos y tus demás gastos.</div></div>` : '';
   }
 

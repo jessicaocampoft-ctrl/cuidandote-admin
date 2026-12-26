@@ -282,8 +282,21 @@
     // Solo lo variable (bonos, comisiones y funcional): los sueldos fijos no se restan aquí.
     const d = compute(month), total = d.payout.reduce((s, p) => s + p.total - (Number(p.fijo) || 0), 0), names = d.payout.map(p => p.name);
     const noted = (global.PanelReferralPayments?.items?.(month + '-01', until) || []).filter(x => !x.extra && !x.entrenadorId && x.pagada && names.includes(x.quien));
-    const already = autoReferrals(month + '-01', until).concat(noted).reduce((s, x) => s + x.monto, 0);
-    return { total, already, rest: total - already };
+    const refs = autoReferrals(month + '-01', until).concat(noted);
+    const already = refs.reduce((s, x) => s + x.monto, 0);
+    // Detalle de lo que se descuenta, por persona y concepto (lo que da el total).
+    const detail = d.payout.map(p => ({
+      name: p.name,
+      items: d.comisiones[p.name].filter(x => x.amount > 0).map(x => ({ concepto: 'Comisión: ' + x.label, detalle: [x.count ? `${x.count} paciente${x.count === 1 ? '' : 's'}` : '', x.detail || ''].filter(Boolean).join(' · '), monto: x.amount }))
+        .concat(p.bono > 0 ? [{ concepto: 'Bono por metas del mes', detalle: '', monto: p.bono }] : [])
+        .concat(p.funcional > 0 ? [{ concepto: 'Entrenamiento funcional (su parte)', detalle: '', monto: p.funcional }] : [])
+    })).filter(p => p.items.length);
+    const referidos = refs.map(x => ({ quien: x.quien, paciente: (x.cita && x.cita.nombre) || x.paciente || '', fecha: x.fecha || '', monto: x.monto }));
+    // Metas y bonos del mes, con los mismos datos del tablero de metas.
+    const metas = d.rows.map(r => ({ person: r.person, label: r.label, value: fmtVal(r), min: fmtGoal(r, r.goal[0]), obj: fmtGoal(r, r.goal[1]), sob: fmtGoal(r, r.goal[2]),
+      bonoObj: Number(r.goal[3]) || 0, bonoSob: Number(r.goal[4]) || 0, nivel: r.level.label, color: r.level.color, bono: r.bonus }));
+    if (d.gift) metas.push({ person: 'Michelle', label: `Bonos navideños (meta ${d.gift.goal} al ${d.gift.deadline.slice(8)} de dic.)`, value: String(d.gift.units), min: '', obj: String(d.gift.goal), sob: '', bonoObj: d.c.gift.base, bonoSob: 0, nivel: d.gift.amount > 0 ? 'Cumplida' : 'Pendiente', color: d.gift.amount > 0 ? '#22c55e' : '#dc2626', bono: d.gift.amount });
+    return { total, already, rest: total - already, detail, referidos, metas, gate: d.gate, ventas: d.m.ventas, salesGate: d.c.salesGate };
   }
 
   // ---------- render ----------
