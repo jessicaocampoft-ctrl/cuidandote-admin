@@ -281,7 +281,12 @@
     if (month < AUTO_START) return null;
     // Solo lo variable (bonos, comisiones y funcional): los sueldos fijos no se restan aquí.
     const d = compute(month), total = d.payout.reduce((s, p) => s + p.total - (Number(p.fijo) || 0), 0), names = d.payout.map(p => p.name);
-    const noted = (global.PanelReferralPayments?.items?.(month + '-01', until) || []).filter(x => !x.extra && !x.entrenadorId && x.pagada && names.includes(x.quien));
+    const allItems = global.PanelReferralPayments?.items?.(month + '-01', until) || [];
+    const noted = allItems.filter(x => !x.extra && !x.entrenadorId && x.pagada && names.includes(x.quien));
+    // Entrenadores y otras personas: ya se restan de lo que entró (no son parte del pago al equipo).
+    const entrenadores = allItems.filter(x => !noted.includes(x)).map(x => ({ quien: x.quien, entrenador: !!x.entrenadorId,
+      concepto: x.extra ? (x.cita && x.cita.nombre) || 'Monto agregado' : x.tipo === 'plan' ? `Plan ${x.paquete || ''} de ${(x.cita && x.cita.nombre) || ''}`.replace(/\s+/g, ' ') : `Referido: ${(x.cita && x.cita.nombre) || ''}`,
+      fecha: x.fecha || '', monto: x.monto }));
     const refs = autoReferrals(month + '-01', until).concat(noted);
     const already = refs.reduce((s, x) => s + x.monto, 0);
     // Detalle de lo que se descuenta, por persona y concepto (lo que da el total).
@@ -296,7 +301,7 @@
     const metas = d.rows.map(r => ({ person: r.person, label: r.label, value: fmtVal(r), min: fmtGoal(r, r.goal[0]), obj: fmtGoal(r, r.goal[1]), sob: fmtGoal(r, r.goal[2]),
       bonoObj: Number(r.goal[3]) || 0, bonoSob: Number(r.goal[4]) || 0, nivel: r.level.label, color: r.level.color, bono: r.bonus }));
     if (d.gift) metas.push({ person: 'Michelle', label: `Bonos navideños (meta ${d.gift.goal} al ${d.gift.deadline.slice(8)} de dic.)`, value: String(d.gift.units), min: '', obj: String(d.gift.goal), sob: '', bonoObj: d.c.gift.base, bonoSob: 0, nivel: d.gift.amount > 0 ? 'Cumplida' : 'Pendiente', color: d.gift.amount > 0 ? '#22c55e' : '#dc2626', bono: d.gift.amount });
-    return { total, already, rest: total - already, detail, referidos, metas, gate: d.gate, ventas: d.m.ventas, salesGate: d.c.salesGate };
+    return { total, already, rest: total - already, detail, referidos, entrenadores, metas, gate: d.gate, ventas: d.m.ventas, salesGate: d.c.salesGate };
   }
 
   // ---------- render ----------
