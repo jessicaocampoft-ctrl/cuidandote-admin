@@ -24,6 +24,9 @@
   function collect() {
     const auto = new Set();
     pagosRegistrados().forEach(p => { if (/autom/i.test(p.MedioPago || '') && p.EstadoPago === 'PAGO_APROBADO') auto.add(String(p.CitaID)); });
+    // Citas con algún pago anotado: en la hoja Pagos o con el medio escrito en la cita.
+    const noted = new Set(pagosRegistrados().filter(p => !/rechaz/i.test(p.EstadoPago || '')).map(p => String(p.CitaID)));
+    const method = v => v && !/^(pendiente|pago)[ _]|^comprobante|^no.requiere|^reembols/i.test(v);
     const citas = [], byId = new Map();
     citasReales().forEach(c => {
       if (!c.id || c._esEvento) return;
@@ -33,7 +36,7 @@
       const paid = s.kind === 'paid' || s.kind === 'package-session-paid', review = s.kind === 'under-review';
       const x = { id: String(c.id), nombre: c.nombre || '', tel: tel(c.telefono), fecha: normDate(c.fecha), hora: c.hora || '', servicio: c.servicio || '', precio: Number(s.price) || 0,
         falta: paid ? 0 : review ? Number(s.price) || 0 : Number(s.appointmentBalance ?? s.price) || 0,
-        pagada: !paid ? (review ? 'revision' : 'no') : auto.has(String(c.id)) || /autom/i.test(c.pago || '') ? 'auto' : 'si', noAsistio: c.estadoCita === 'NO_ASISTIO' };
+        pagada: !paid ? (review ? 'revision' : 'no') : auto.has(String(c.id)) || /autom/i.test(c.pago || '') ? 'auto' : 'si', anotado: noted.has(String(c.id)) || !!method(String(c.pago || '').trim()), noAsistio: c.estadoCita === 'NO_ASISTIO' };
       citas.push(x); byId.set(x.id, x);
     });
     const paquetes = global.PanelPackages._getPkAsignados().filter(p => p.modalidadPago !== 'PAGO_POR_SESION').map(p => {
@@ -67,15 +70,17 @@
   // ---------- pantalla ----------
   const btn = (act, text, attrs, cls) => `<button type="button" class="btn ${cls || 'btn-ghost'} btn-sm" data-rl="${act}" ${attrs || ''}${X.S.busy ? ' disabled' : ''}>${text}</button>`;
   const PAID = { no: 'sin pagar', revision: 'comprobante en revisión', auto: 'figura pagada, aprobada sola por el sistema', si: 'ya figura pagada' };
+  const paidText = c => c.pagada === 'si' && !c.anotado ? 'figura pagada, sin un pago anotado' : PAID[c.pagada];
+  const difText = v => `Diferencia: pagó ${X.money(Math.abs(v))} ${v > 0 ? 'de más' : 'de menos'}`;
   function destText(d) {
     if (d.tipo === 'paquete') { const k = U.data.pkById.get(d.id); return `<strong>${h(d.paciente || k?.paciente || 'Paquete')}</strong> · ${h(k?.nombre || 'Paquete')} · ${X.money(d.valor)}${k?.saldo > 0 ? ` · le faltan ${X.money(k.saldo)}` : ''}`; }
     const c = U.data.byId.get(d.id);
-    return c ? `<strong>${h(c.nombre)}</strong> · ${h(X.dayName(c.fecha))}, ${h(X.time(c.hora))} · ${h(c.servicio)} · ${X.money(d.valor)} · ${PAID[c.pagada]}` : `<strong>${h(d.paciente || 'Cita')}</strong> · ${X.money(d.valor)} · cita no visible en el panel`;
+    return c ? `<strong>${h(c.nombre)}</strong> · ${h(X.dayName(c.fecha))}, ${h(X.time(c.hora))} · ${h(c.servicio)} · ${X.money(d.valor)} · ${paidText(c)}` : `<strong>${h(d.paciente || 'Cita')}</strong> · ${X.money(d.valor)} · cita no visible en el panel`;
   }
   function optionText(o) {
     const paid = o.destinos.length && o.destinos.every(d => d.tipo === 'cita' && ['si', 'auto'].includes(U.data.byId.get(d.id)?.pagada));
     return `${o.destinos.map(d => `<div>${destText(d)}</div>`).join('')}<div class="team-muted">${h(o.motivo)}.</div>
-      ${o.avisos.map(a => `<span class="rp-tag">${WARN[a]}</span>`).join('')}${paid ? '<span class="rp-tag">Ya figura pagada: solo se relaciona, sin cobrar otra vez.</span>' : ''}`;
+      ${o.dif ? `<span class="rp-tag">${difText(o.dif)}</span>` : ''}${o.avisos.map(a => `<span class="rp-tag">${WARN[a]}</span>`).join('')}${paid ? '<span class="rp-tag">Ya figura pagada: solo se relaciona, sin cobrar otra vez.</span>' : ''}`;
   }
   const head = p => `<div class="rl-head"><div><div class="rp-name">${h(X.label(p))}</div><div class="team-muted">${h(X.dayName(p.fecha))} · ${X.detail(p)}</div></div><div class="rp-value">${X.money(p.valor)}</div></div>`;
 
@@ -87,7 +92,7 @@
       const far = c => Math.abs(Date.parse(c.fecha) - Date.parse(p.fecha));
       rows = [
         ...U.data.paquetes.filter(k => isOn('paquete|' + k.id) || (q.length >= 2 && plain(k.paciente).includes(q))).map(k => ({ k: 'paquete|' + k.id, html: `<strong>${h(k.paciente)}</strong> · ${h(k.nombre)} · ${k.saldo > 0 ? `le faltan ${X.money(k.saldo)}` : 'pagado'}` })),
-        ...U.data.citas.filter(c => isOn('cita|' + c.id) || (q.length >= 2 && plain(c.nombre).includes(q) && c.precio - (used['cita|' + c.id] || 0) > 0)).sort((a, b) => far(a) - far(b)).slice(0, 12).map(c => ({ k: 'cita|' + c.id, html: `<strong>${h(c.nombre)}</strong> · ${h(X.dayName(c.fecha))}, ${h(X.time(c.hora))} · ${X.money(c.falta || c.precio)} · ${PAID[c.pagada]}` }))
+        ...U.data.citas.filter(c => isOn('cita|' + c.id) || (q.length >= 2 && plain(c.nombre).includes(q) && c.precio - (used['cita|' + c.id] || 0) > 0)).sort((a, b) => far(a) - far(b)).slice(0, 12).map(c => ({ k: 'cita|' + c.id, html: `<strong>${h(c.nombre)}</strong> · ${h(X.dayName(c.fecha))}, ${h(X.time(c.hora))} · ${X.money(c.falta || c.precio)} · ${paidText(c)}` }))
       ];
     }
     return `<div class="rl-find"><input class="rp-input" type="search" data-rl-search="${h(p.id)}" value="${h(U.search[p.id] || '')}" placeholder="Busca al paciente…" aria-label="Buscar paciente para el pago de ${h(X.label(p))}">
@@ -139,13 +144,14 @@
   function missingHtml() {
     const used = linkedTo(), day = X.today(), month = X.S.month;
     const list = U.data.citas.filter(c => c.fecha.slice(0, 7) === month && c.fecha <= day && !c.noAsistio && c.precio > 0 && !used['cita|' + c.id]).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
-    const debt = list.filter(c => c.falta > 0), auto = list.filter(c => c.pagada === 'auto'), pk = U.data.paquetes.filter(k => k.saldo > 0);
+    const debt = list.filter(c => c.falta > 0), auto = list.filter(c => c.pagada === 'auto'), bare = list.filter(c => c.pagada === 'si' && !c.anotado), pk = U.data.paquetes.filter(k => k.saldo > 0);
     const row = (a, b, v) => `<div class="rp-row simple"><div><div class="rp-name">${h(a)}</div><div class="team-muted">${b}</div></div><div class="rp-value">${X.money(v)}</div></div>`;
     const cita = c => row(c.nombre, `${h(X.dayName(c.fecha))}, ${h(X.time(c.hora))} · ${h(c.servicio)}${c.pagada === 'revision' ? ' · comprobante en revisión' : ''}`, c.falta || c.precio);
     return `<div class="rp-box"><h2>Citas sin pago relacionado</h2>
       <p class="team-muted">Pudieron pagar en efectivo o por otro medio. Esta lista es para revisar, no significa que deban.</p>
       ${section('deben', `Con saldo pendiente (${debt.length})`, debt.map(cita).join('') || '<div class="team-muted" style="padding:8px 0">No hay citas con saldo pendiente en este mes.</div>')}
       ${auto.length ? section('solas', `Aprobadas solas por el sistema (${auto.length})`, '<p class="team-muted">Figuran pagadas porque nadie marcó "No pagó" al día siguiente. No hay un pago relacionado que lo respalde.</p>' + auto.map(cita).join('')) : ''}
+      ${bare.length ? section('sinNota', `Figuran pagadas, sin un pago anotado (${bare.length})`, '<p class="team-muted">Ya están pagadas en tu panel. Solo falta saber cuándo o por qué medio pagaron.</p>' + bare.map(cita).join('')) : ''}
       ${pk.length ? section('paquetes', `Paquetes con saldo (${pk.length})`, pk.map(k => row(k.paciente, h(k.nombre), k.saldo)).join('')) : ''}</div>`;
   }
   function styles() {

@@ -3,12 +3,15 @@
  * Solo calcula propuestas: no guarda ni cambia nada. Compara tres cosas: el valor
  * contra lo que falta por pagar, la hora del pago contra la de la cita y el nombre
  * de quien pagó contra el del paciente. Si dos propuestas se parecen, no elige.
+ * Nunca es clara si el valor no es exacto, ni si junta pacientes distintos (salvo que
+ * Jessica ya haya confirmado que esa persona paga por todos ellos).
  */
 (function (global) {
   'use strict';
 
   const BEFORE = 45, AFTER = 30;   // días de cita antes / después del pago que se miran
   const CLOSE = 15;                // puntos: por debajo de esta diferencia, dos opciones se parecen
+  const NEAR = 0.12;               // diferencia pequeña: redondeo o descuento
   const SKIP = new Set(['de', 'la', 'las', 'los', 'del', 'el', 'y', 'san']);
   const plain = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const words = v => plain(v).split(/[^a-z]+/).filter(w => w && !SKIP.has(w));
@@ -80,7 +83,7 @@
     }
     function opt(destinos, valuePts, valueText, who, t, extra) {
       const text = [valueText, t && t.text, NAME_TEXT[who]].filter(Boolean).join(', ');
-      return { destinos, score: valuePts + NAME_PTS[who] + (t ? t.pts : 0) + (extra?.pts || 0), who, exact: valuePts >= 30, dias: t ? Math.abs(t.d) : 99, near: !!t?.near, motivo: text.charAt(0).toUpperCase() + text.slice(1), avisos: extra?.avisos || [] };
+      return { destinos, score: valuePts + NAME_PTS[who] + (t ? t.pts : 0) + (extra?.pts || 0), who, exact: valuePts >= 30, dias: t ? Math.abs(t.d) : 99, near: !!t?.near, mixto: !!extra?.mixto, dif: extra?.dif || 0, motivo: text.charAt(0).toUpperCase() + text.slice(1), avisos: extra?.avisos || [] };
     }
     function options(p) {
       const list = [], noName = !words(p.nombre).length;
@@ -91,16 +94,17 @@
         if (!who) return;
         const other = pagos.find(q => q.id !== p.id && same(q.valor + p.valor, c.target) && Math.abs(dayNum(q.fecha) - dayNum(p.fecha)) <= 10 && (key(q.nombre) === key(p.nombre) || level(q, c.nombre)));
         if (other) list.push(opt(dest(p.valor), 28, `junto con otro pago de ${money(other.valor)} completa el valor`, who, t, paid));
-        else if (same(p.valor * 2, c.target)) list.push(opt(dest(p.valor), 20, 'es la mitad del valor', who, t, paid));
-        else if (p.valor < c.target && who !== 'algo') list.push(opt(dest(p.valor), 6, `puede ser un abono: faltarían ${money(c.target - p.valor)}`, who, t, paid));
-        else if (p.valor > c.target && who !== 'algo' && Math.abs(t.d) <= 10) list.push(opt(dest(c.target), 6, `sobran ${money(p.valor - c.target)}`, who, t, paid));
+        else if (Math.abs(p.valor - c.target) <= c.target * NEAR) list.push(opt(dest(Math.min(p.valor, c.target)), 24, 'el valor es parecido', who, t, { ...paid, dif: p.valor - c.target }));
+        else if (same(p.valor * 2, c.target)) list.push(opt(dest(p.valor), 20, 'es la mitad del valor', who, t, { ...paid, dif: p.valor - c.target }));
+        else if (p.valor < c.target && who !== 'algo') list.push(opt(dest(p.valor), 6, 'puede ser un abono', who, t, { ...paid, dif: p.valor - c.target }));
+        else if (p.valor > c.target && who !== 'algo' && Math.abs(t.d) <= 10) list.push(opt(dest(c.target), 6, 'pagó más de lo que vale la cita', who, t, { ...paid, dif: p.valor - c.target }));
       });
       combos(p, window).forEach(o => list.push(o));
       (data.paquetes || []).forEach(k => { const who = level(p, k.paciente); if (who) packageOptions(p, k, who).forEach(o => list.push(o)); });
       list.sort((a, b) => b.score - a.score);
       const best = list[0], second = list[1];
       if (!best || best.score < 45) return { nivel: 'ninguna', opciones: [] };
-      const clear = !noName && best.exact && (best.who === 'si' || best.who === 'memoria') && best.dias <= 10 && (!second || best.score - second.score >= CLOSE);
+      const clear = !noName && best.exact && !best.mixto && !best.dif && (best.who === 'si' || best.who === 'memoria') && best.dias <= 10 && (!second || best.score - second.score >= CLOSE);
       return { nivel: clear ? 'clara' : 'dudosa', opciones: clear ? [best] : list.filter(o => o.score >= Math.max(45, best.score - 35)).slice(0, 4) };
     }
     // Un pago por varias citas: del mismo paciente, del mismo teléfono (citas dobles)
@@ -114,17 +118,23 @@
       Object.values(groups).forEach(g => {
         const near = g.sort((a, b) => Math.abs(a.t.d) - Math.abs(b.t.d) || b.t.pts - a.t.pts).slice(0, 9);
         (function walk(i, set, sum) {
-          if (set.length > 1 && same(sum, p.valor)) { found.push(set); return; }
+          const oneDay = set.every(x => x.c.fecha === set[0].c.fecha);
+          if (set.length > 1 && same(sum, p.valor)) { found.push({ set, sum, oneDay }); return; }
+          // Diferencia pequeña: solo entre citas de un mismo día, cerca del pago.
+          if (set.length > 1 && oneDay && Math.abs(set[0].t.d) <= 3 && Math.abs(sum - p.valor) <= sum * NEAR) found.push({ set, sum, oneDay });
           if (set.length === 4 || i >= near.length || sum >= p.valor) return;
           walk(i + 1, [...set, near[i]], sum + near[i].c.target); walk(i + 1, set, sum);
         })(0, [], 0);
       });
-      return found.map(set => {
+      return found.map(({ set, sum, oneDay }) => {
         const order = { memoria: 3, si: 2, algo: 1, '': 0 }, who = set.reduce((m, x) => order[x.who] > order[m] ? x.who : m, '');
-        // Cuenta el promedio: dos citas del mismo día pesan más que una de hoy y otra lejana.
-        const pts = set.reduce((s, x) => s + x.t.pts, 0) / set.length, t = { ...set[0].t, pts, d: Math.max(...set.map(x => Math.abs(x.t.d))) };
+        // Cuenta la cita más lejana: dos del mismo día pesan más que una de hoy y otra de otra semana.
+        const pts = Math.min(...set.map(x => x.t.pts)) + (oneDay ? 8 : 0), t = { ...set[0].t, pts, d: Math.max(...set.map(x => Math.abs(x.t.d))) };
         const paid = Math.min(...set.map(x => PAID_PTS[x.c.pagada]));
-        return opt(set.map(x => ({ tipo: 'cita', id: x.c.id, valor: x.c.target })), 34, `suma el valor de ${set.length} citas`, who, t, { pts: paid });
+        const mixto = new Set(set.map(x => key(x.c.nombre))).size > 1 && !set.every(x => x.who === 'memoria'), dif = same(sum, p.valor) ? 0 : p.valor - sum;
+        let left = p.valor;
+        const dest = set.map(x => { const v = Math.min(left, x.c.target); left -= v; return { tipo: 'cita', id: x.c.id, valor: v }; }).filter(d => d.valor > 0);
+        return opt(dest, dif ? 24 : 34, `${dif ? 'se parece a la suma' : 'suma el valor'} de ${set.length} citas${oneDay ? ' del mismo día' : ''}${mixto ? ' de pacientes distintos' : ''}`, who, t, { pts: paid, mixto, dif });
       }).sort((a, b) => b.score - a.score).slice(0, 3);
     }
     function packageOptions(p, k, who) {
@@ -140,7 +150,7 @@
       if (k.cuota > 0 && same(p.valor, k.cuota)) res.push(opt(dest(p.valor), 40, 'coincide con la cuota que falta del paquete', who, t, { pts: 6 }));
       else if (same(p.valor, k.saldo)) res.push(opt(dest(p.valor), 40, 'coincide con lo que falta del paquete', who, t, { pts: 6 }));
       else if (same(p.valor * 2, k.total)) res.push(opt(dest(p.valor), 32, 'es la mitad del paquete', who, t, { pts: 6 }));
-      else if (who !== 'algo') res.push(opt(dest(p.valor), 6, `puede ser un abono: faltarían ${money(k.saldo - p.valor)}`, who, t, { pts: 6 }));
+      else if (who !== 'algo') res.push(opt(dest(p.valor), 6, 'puede ser un abono al paquete', who, t, { pts: 6, dif: p.valor - k.saldo }));
       return res;
     }
     // Dos pagos que apuntan a lo mismo: ninguno se da por claro.
