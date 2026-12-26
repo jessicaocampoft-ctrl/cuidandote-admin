@@ -279,7 +279,8 @@
   // Pago del mes al equipo, sin los referidos que ya se restaron del ingreso.
   function teamCost(month, until) {
     if (month < AUTO_START) return null;
-    const d = compute(month), total = d.payout.reduce((s, p) => s + p.total, 0), names = d.payout.map(p => p.name);
+    // Solo lo variable (bonos, comisiones y funcional): los sueldos fijos no se restan aquí.
+    const d = compute(month), total = d.payout.reduce((s, p) => s + p.total - (Number(p.fijo) || 0), 0), names = d.payout.map(p => p.name);
     const noted = (global.PanelReferralPayments?.items?.(month + '-01', until) || []).filter(x => !x.extra && !x.entrenadorId && x.pagada && names.includes(x.quien));
     const already = autoReferrals(month + '-01', until).concat(noted).reduce((s, x) => s + x.monto, 0);
     return { total, already, rest: total - already };

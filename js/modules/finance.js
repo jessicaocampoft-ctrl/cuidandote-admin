@@ -94,9 +94,9 @@ function renderFinanzas() {
     const queda = team ? cobradoMes - team.rest : 0;
     teamEl.innerHTML = team ? `<div style="height:1px;background:var(--border);margin:14px 0 10px"></div><div style="display:flex;flex-direction:column;gap:8px">
       ${resRow('Entró este mes (ya sin referidos)', peso(cobradoMes), '')}
-      ${resRow('Pago al equipo del mes', '− ' + peso(team.rest), 'color:#7c3aed')}
-      ${resRow('Te queda después del equipo', peso(queda), 'font-weight:700;color:' + (queda >= 0 ? 'var(--primary)' : '#ef4444'))}
-      <div style="font-size:.74rem;color:var(--muted);line-height:1.5">Pago al equipo: fijo del mes completo, bonos, demás comisiones y entrenamiento funcional, según la liquidación. ${team.already > 0 ? `Los referidos del equipo (${peso(team.already)}) ya están restados arriba.` : ''} Falta restar tus demás gastos.</div></div>` : '';
+      ${resRow('Comisiones y bonos del equipo', '− ' + peso(team.rest), 'color:#7c3aed')}
+      ${resRow('Te queda después de comisiones', peso(queda), 'font-weight:700;color:' + (queda >= 0 ? 'var(--primary)' : '#ef4444'))}
+      <div style="font-size:.74rem;color:var(--muted);line-height:1.5">Comisiones, bonos y entrenamiento funcional del mes, según la liquidación. Los sueldos fijos no están restados. ${team.already > 0 ? `Los referidos del equipo (${peso(team.already)}) ya están restados arriba.` : ''} Faltan los sueldos y tus demás gastos.</div></div>` : '';
   }
 
   // ── Gráfico últimos 6 meses ──
