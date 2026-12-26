@@ -113,12 +113,16 @@
       const pool = window.filter(x => x.who && x.c.target < p.valor), found = [];
       const tels = new Set(pool.filter(x => x.who !== 'algo' && x.c.tel).map(x => x.c.tel));
       window.forEach(x => { if (!x.who && x.c.tel && tels.has(x.c.tel) && x.c.target < p.valor) pool.push(x); });
+      // Dos personas atendidas a la misma hora: una pudo pagar por las dos. Siempre lo decide ella.
+      const hours = new Set(pool.filter(x => x.who === 'si' || x.who === 'memoria').map(x => x.c.fecha + '|' + x.c.hora)), extra = window.filter(x => !x.who && x.c.hora && x.c.pagada !== 'si' && hours.has(x.c.fecha + '|' + x.c.hora) && x.c.target < p.valor && !pool.includes(x));
+      extra.forEach(x => { x.junto = true; pool.push(x); });
       const groups = {};
-      pool.forEach(x => { const strong = x.who !== 'algo' || (x.c.tel && tels.has(x.c.tel)); const k = strong ? '*' : key(x.c.nombre); (groups[k] = groups[k] || []).push(x); });
+      pool.forEach(x => { const strong = x.junto || x.who !== 'algo' || (x.c.tel && tels.has(x.c.tel)); const k = strong ? '*' : key(x.c.nombre); (groups[k] = groups[k] || []).push(x); });
       Object.values(groups).forEach(g => {
         const near = g.sort((a, b) => Math.abs(a.t.d) - Math.abs(b.t.d) || b.t.pts - a.t.pts).slice(0, 9);
         (function walk(i, set, sum) {
           const oneDay = set.every(x => x.c.fecha === set[0].c.fecha);
+          if (set.length > 1 && set.some(x => x.junto) && !together(set)) return;
           if (set.length > 1 && same(sum, p.valor)) { found.push({ set, sum, oneDay }); return; }
           // Diferencia pequeña: solo entre citas de un mismo día, cerca del pago.
           if (set.length > 1 && oneDay && Math.abs(set[0].t.d) <= 3 && Math.abs(sum - p.valor) <= sum * NEAR) found.push({ set, sum, oneDay });
@@ -126,7 +130,9 @@
           walk(i + 1, [...set, near[i]], sum + near[i].c.target); walk(i + 1, set, sum);
         })(0, [], 0);
       });
-      return found.map(({ set, sum, oneDay }) => {
+      // Los de la misma hora solo valen junto a quien pagó, y a la misma hora.
+      function together(set) { const main = set.filter(x => !x.junto); return !main.length || set.every(x => !x.junto || main.some(m => m.c.fecha === x.c.fecha && m.c.hora === x.c.hora)); }
+      return found.filter(f => f.set.some(x => !x.junto) && together(f.set)).map(({ set, sum, oneDay }) => {
         const order = { memoria: 3, si: 2, algo: 1, '': 0 }, who = set.reduce((m, x) => order[x.who] > order[m] ? x.who : m, '');
         // Cuenta la cita más lejana: dos del mismo día pesan más que una de hoy y otra de otra semana.
         const pts = Math.min(...set.map(x => x.t.pts)) + (oneDay ? 8 : 0), t = { ...set[0].t, pts, d: Math.max(...set.map(x => Math.abs(x.t.d))) };
@@ -134,7 +140,7 @@
         const mixto = new Set(set.map(x => key(x.c.nombre))).size > 1 && !set.every(x => x.who === 'memoria'), dif = same(sum, p.valor) ? 0 : p.valor - sum;
         let left = p.valor;
         const dest = set.map(x => { const v = Math.min(left, x.c.target); left -= v; return { tipo: 'cita', id: x.c.id, valor: v }; }).filter(d => d.valor > 0);
-        return opt(dest, dif ? 24 : 34, `${dif ? 'se parece a la suma' : 'suma el valor'} de ${set.length} citas${oneDay ? ' del mismo día' : ''}${mixto ? ' de pacientes distintos' : ''}`, who, t, { pts: paid, mixto, dif });
+        return opt(dest, dif ? 24 : 34, `${dif ? 'se parece a la suma' : 'suma el valor'} de ${set.length} citas${oneDay ? ' del mismo día' : ''}${mixto ? ' de pacientes distintos' : ''}${set.some(x => x.junto) ? ' a la misma hora' : ''}`, who, t, { pts: paid, mixto, dif });
       }).sort((a, b) => b.score - a.score).slice(0, 3);
     }
     function packageOptions(p, k, who) {

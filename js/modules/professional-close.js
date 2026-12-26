@@ -150,7 +150,7 @@
       <strong class="pc-hour">${escHtml(c.hora || '—')}</strong>
       <div class="pc-who"><b>${escHtml(c.nombre || 'Paciente')}</b><span>${escHtml(c.servicio || '')}${c.estado ? ' · ' + escHtml(c.estado) : ''}</span>${note}${packageLine(c)}</div>
       <div class="pc-pills" role="group" aria-label="¿Quién atendió a ${escHtml(c.nombre || 'esta persona')}?">${buttons}${noShow}</div>
-      ${isNoShow(c) || choice === NO_SHOW ? '' : global.PanelDayCash?.payLine(c) || ''}
+      ${isNoShow(c) || choice === NO_SHOW ? '' : (global.PanelDayCash?.payLine(c) || '') + (global.PanelDayTransfers?.line(c) || '')}
     </div>`;
   }
 
@@ -186,6 +186,7 @@
           <div class="pc-legends">${legend}</div>
         </div>
         ${body}
+        ${global.PanelDayTransfers?.rest(date) || ''}
         ${global.PanelDayCash?.renderCaja(date) || ''}
       </div>
     </details>`;

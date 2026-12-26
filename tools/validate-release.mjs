@@ -18,6 +18,8 @@ const files = [
   'js/modules/package-recommendations.js',
   'js/modules/gift-vouchers.js',
   'js/modules/day-cash.js',
+  'js/modules/payment-fees.js',
+  'js/modules/day-transfers.js',
   'js/modules/referral-payments.js',
   'js/modules/receipts.js',
   'js/modules/received-payments.js',

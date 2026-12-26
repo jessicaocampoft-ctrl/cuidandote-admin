@@ -145,7 +145,8 @@
   const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
   const time = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? `${+m[1] % 12 || 12}:${m[2]} ${+m[1] < 12 ? 'a. m.' : 'p. m.'}` : 'Sin hora'; };
   function shift(n) { const [y, m] = S.month.split('-').map(Number), d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); }
-  const detail = p => [time(p.hora), p.banco, FORMS[p.forma] || '', p.origen ? 'desde ' + p.origen : ''].filter(Boolean).map(h).join(' · ');
+  const detail = p => [time(p.hora), p.banco, FORMS[p.forma] || '', p.origen ? 'desde ' + p.origen : ''].filter(Boolean).map(h).join(' · ') + feeLine(p);
+  const feeLine = p => { const t = global.PanelPaymentFees?.text(p); return t ? `<div class="rp-fee">${h(t)}</div>` : ''; };
   const label = p => p.nombre || (p.forma === 'tarjeta' ? 'Pago con tarjeta, sin nombre' : 'Sin nombre');
   const btn = (act, text, id, cls) => `<button type="button" class="btn ${cls || 'btn-ghost'} btn-sm" data-rp="${act}"${id ? ` data-id="${h(id)}"` : ''}${S.busy ? ' disabled' : ''}>${text}</button>`;
 
@@ -203,7 +204,7 @@
         <button type="button" class="btn btn-teal" data-rp="fetch"${S.busy || !S.loaded ? ' disabled' : ''}>Traer de Bancolombia y Nequi</button></div>
       <div role="status" aria-live="polite">${S.busy ? `<div class="rp-note">${h(S.busy)}</div>` : ''}${S.error ? `<div class="rp-note err">${h(S.error)}${S.loaded ? '' : ' ' + btn('reload', 'Reintentar')}</div>` : ''}</div>
       ${S.loaded ? `<div class="team-stats">${current ? stat('Hoy', money(sum(good.filter(p => p.fecha === day)))) : ''}${stat('Total del mes', money(sum(good)))}${BANKS.map(b => stat(b[1], money(sum(good.filter(p => p.banco === b[1]))))).join('')}</div>
-      ${proposalsHtml()}${doubtsHtml()}${links()?.html(ctx()) || ''}
+      ${global.PanelPaymentFees?.monthHtml(good) || ''}${proposalsHtml()}${doubtsHtml()}${links()?.html(ctx()) || ''}
       <div class="rp-box"><h2>Pagos confirmados</h2>
         <p class="team-muted" style="margin-bottom:10px">Confirmar un pago no marca citas como pagadas ni cambia el Resumen de Finanzas.</p>
         <input class="rp-input" type="search" data-rp-search placeholder="Buscar por nombre, banco o valor..." aria-label="Buscar pagos" value="${h(S.query)}" style="max-width:none">
@@ -286,5 +287,7 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
-  global.PanelReceivedPayments = Object.freeze({ open });
+  // Hoy guardó algo: la próxima vez que se abra, vuelve a cargar.
+  const forget = () => { if (!S.busy) { _run++; S = fresh(''); } };
+  global.PanelReceivedPayments = Object.freeze({ open, forget });
 })(window);
