@@ -71,7 +71,9 @@
   async function run(force) {
     if (_running || !canApprove()) return 0;
     if (!force && kvG(RUN_KEY) === todayStr()) return 0;
-    // Primero se traen los pagos registrados, para no aprobar dos veces ni pasar por encima de un abono.
+    // Antes de aprobar se traen las marcas de "No pagó" que haya puesto otra persona.
+    try { await global.PanelStorage?._flushKV?.(); await global.PanelStorage?.loadAdminKV?.(); } catch (_) {}
+    // También se traen los pagos registrados, para no aprobar dos veces ni pasar por encima de un abono.
     try { await global.PanelPayments?.loadOperationsData?.({ force: true }); } catch (_) {}
     let pagos = []; try { pagos = (typeof operationsData !== 'undefined' && operationsData && operationsData.pagos) || []; } catch (_) {}
     if (!pagos.length) return 0;

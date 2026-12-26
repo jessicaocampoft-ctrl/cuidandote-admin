@@ -153,8 +153,16 @@ function autocompletarPaqueteDesdePlantilla() {
 
 function abrirModalPlantillaPaquete() { const m = document.getElementById('modalPlantillaPaquete'); if (m) m.style.display='flex'; }
 
-function ajustarSesiones(idx) {
-  const a = _getPkAsignados(); const p = a[idx]; if (!p) return;
+// Los botones usan el identificador del paquete, nunca su lugar en la lista:
+// con una búsqueda abierta el lugar es otro.
+function _paqueteDe(lista, id) {
+  const p = lista.find(x => String(x.id) === String(id));
+  if (!p) toast('No encontré el paquete. Actualiza la página e inténtalo otra vez.', 'err');
+  return p;
+}
+
+function ajustarSesiones(id) {
+  const a = _getPkAsignados(); const p = _paqueteDe(a, id); if (!p) return;
   const val = prompt(`Sesiones consumidas de "${p.nombre}" (${p.paciente})\nActual: ${p.consumidas||0} de ${p.sesiones}`, p.consumidas||0);
   if (val === null) return;
   const n = parseInt(val, 10);
@@ -164,10 +172,10 @@ function ajustarSesiones(idx) {
   renderPaquetes(); toast(`Sesiones actualizadas: ${n}/${p.sesiones}`);
 }
 
-function borrarPaqueteAsignado(idx) {
-  if (!confirm('¿Eliminar este paquete?')) return;
-  const a = _getPkAsignados(); const deleted = a.splice(idx,1)[0];
-  _savePkAsignados(a, deleted?.id ? [deleted.id] : []); renderPaquetes();
+function borrarPaqueteAsignado(id) {
+  const p = _paqueteDe(_getPkAsignados(), id); if (!p) return;
+  if (!confirm(`¿Eliminar el paquete "${p.nombre || 'Paquete'}" de ${p.paciente || 'este paciente'}?`)) return;
+  _savePkAsignados(_getPkAsignados().filter(x => String(x.id) !== String(id)), [p.id]); renderPaquetes();
 }
 
 function borrarPlantillaPaquete(idx) {
@@ -220,7 +228,7 @@ function renderPaquetes() {
     pkListaEl.innerHTML = '<div class="empty" style="padding:30px 0"><p>Sin paquetes asignados</p></div>';
     return;
   }
-  pkListaEl.innerHTML = lista.map((p, i) => {
+  pkListaEl.innerHTML = lista.map(p => {
     const sessionCounts = getPackageSessionCounts(p);
     const rest = sessionCounts.available;
     const pct  = sessionCounts.total > 0 ? Math.round(sessionCounts.used/sessionCounts.total*100) : 0;
@@ -278,8 +286,8 @@ function renderPaquetes() {
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
         <span class="btn btn-ghost btn-sm" style="pointer-events:none;opacity:.7">📅 Se reserva al agendar · se usa al atender</span>
         ${p.abierto ? `<button class="btn btn-ghost btn-sm" onclick="PanelPackages.closeOpenPackage('${esc(p.id)}')">Cerrar paquete (terminó el tratamiento)</button>` : ''}
-        ${!pagoPorSesion && valorPaquete > 0 && saldo > 0 ? `<button class="btn btn-teal btn-sm" onclick="PanelPackages.registrarAbonoPaquete(${i})">💳 Registrar cuota o abono</button>` : ''}
-        <details style="font-size:.78rem;color:var(--muted)"><summary style="cursor:pointer;padding:7px 4px">Corrección administrativa</summary><div style="display:flex;gap:6px;padding-top:7px"><button class="btn btn-ghost btn-sm" onclick="ajustarSesiones(${i})">Ajustar sesiones</button><button class="btn btn-ghost btn-sm" onclick="borrarPaqueteAsignado(${i})">Eliminar</button></div></details>
+        ${!pagoPorSesion && valorPaquete > 0 && saldo > 0 ? `<button class="btn btn-teal btn-sm" onclick="PanelPackages.registrarAbonoPaquete('${esc(p.id)}')">💳 Registrar cuota o abono</button>` : ''}
+        <details style="font-size:.78rem;color:var(--muted)"><summary style="cursor:pointer;padding:7px 4px">Corrección administrativa</summary><div style="display:flex;gap:6px;padding-top:7px"><button class="btn btn-ghost btn-sm" onclick="ajustarSesiones('${esc(p.id)}')">Ajustar sesiones</button><button class="btn btn-ghost btn-sm" onclick="borrarPaqueteAsignado('${esc(p.id)}')">Eliminar</button></div></details>
       </div>
     </div>`;
   }).join('');
@@ -292,16 +300,16 @@ function _logAbono(p, valor, medio, fecha) {
   p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por});
 }
 
-function usarSesion(idx) {
-  const a = _getPkAsignados(); const p = a[idx]; if (!p) return;
+function usarSesion(id) {
+  const a = _getPkAsignados(); const p = _paqueteDe(a, id); if (!p) return;
   if ((p.consumidas||0) >= p.sesiones) { toast('Paquete agotado','err'); return; }
   p.consumidas = (p.consumidas||0)+1; _savePkAsignados(a);
   renderPaquetes(); toast(`Sesión registrada: ${p.consumidas}/${p.sesiones}`);
 }
 
-function registrarAbonoPaquete(idx) {
+function registrarAbonoPaquete(id) {
   const paquetes = _getPkAsignados();
-  const p = paquetes[idx];
+  const p = _paqueteDe(paquetes, id);
   if (!p) return;
   const total = Number(p.valorTotal ?? parsePrecio(p.precio || 0));
   const actual = Number(p.abonado || 0);
