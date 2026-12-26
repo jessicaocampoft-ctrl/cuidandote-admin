@@ -36,7 +36,8 @@
         ventas: [11500000, 12500000, 14000000, 75000, 150000],
         captados: [3, 6, 10, 50000, 100000],
         cancelacion: [16, 14, 12, 25000, 50000],
-        ticket: [80000, 85000, 90000, 25000, 50000]
+        // El ticket no paga bono por nivel: paga el 10 % del aumento sobre $80.000 por atención (michTicketPct, tope michTicketCap).
+        ticket: [80000, 85000, 90000, 0, 0]
       },
       natalia: {
         atenciones: [27, 40, 48, 100000, 200000],
@@ -47,12 +48,12 @@
       }
     },
     monthOverrides: {
-      '2026-12': { michelle: { citas: [130, 140, 155, 50000, 100000], ventas: [9500000, 10500000, 12000000, 75000, 150000] } }
+      // Diciembre de 2026 se mide con las metas de enero (decisión de Jessica, 25 de diciembre).
     }
   };
 
   const LABELS = {
-    michelle: { citas: 'Citas del mes', ventas: 'Valor de ventas', captados: 'Pacientes captados (pagaron 1.ª cita)', cancelacion: 'Cancelación', ticket: 'Ticket promedio' },
+    michelle: { citas: 'Citas del mes', ventas: 'Valor de ventas', captados: 'Pacientes captados (pagaron 1.ª cita)', cancelacion: 'Cancelación', ticket: 'Ticket promedio (bono: 10 % del aumento sobre $80.000, tope $150.000)' },
     natalia: { atenciones: 'Atenciones', adicionales: 'Servicios adicionales' },
     miguel: { redes: 'Pacientes de redes (pagaron 1.ª cita)' }
   };
@@ -199,6 +200,9 @@
     const m = metrics(month);
     const man = manual(month);
     const gate = m.ventas >= c.salesGate;
+    // Ticket: 10 % del aumento sobre $80.000 por cada atención, con tope mensual. Es un bono: depende de las ventas mínimas.
+    const TICKET_BASE = 80000;
+    const ticketBonus = Math.min(c.michTicketCap, Math.round(Math.max(0, m.ticket - TICKET_BASE) * m.conPrecio * c.michTicketPct / 100));
 
     const values = {
       michelle: { citas: m.citas, ventas: m.ventas, captados: m.byOrigin('Captación directa-Michelle').length, cancelacion: m.cancelacion, ticket: m.ticket },
@@ -209,6 +213,7 @@
     PEOPLE.forEach(p => Object.keys(g[p.key]).forEach(k => {
       const goal = g[p.key][k];
       const lv = level(values[p.key][k], goal, LOWER_IS_BETTER.includes(k));
+      if (p.key === 'michelle' && k === 'ticket') lv.bonus = ticketBonus;
       rows.push({ person: p.name, pkey: p.key, key: k, label: LABELS[p.key][k], value: values[p.key][k], goal, lower: LOWER_IS_BETTER.includes(k), money: MONEY_GOALS.includes(k), pct: k === 'cancelacion', level: lv, bonus: lv.bonus });
     }));
 
@@ -234,7 +239,6 @@
     const comisiones = {
       Michelle: [
         { label: `Pacientes nuevos captados × ${money(fee)}`, count: m.autoFee('Captación directa-Michelle'), amount: m.autoFee('Captación directa-Michelle') * fee },
-        { label: `${c.michTicketPct}% del aumento del ticket (tope ${money(c.michTicketCap)})`, detail: ticketBase ? `Ticket ${money(m.ticket)} vs. ${money(ticketBase)} el mes anterior` : 'Sin ticket del mes anterior para comparar', amount: Math.min(c.michTicketCap, Math.round(ticketIncrease * c.michTicketPct / 100)) }
       ],
       Natalia: [
         { label: `Referidos que pagaron su 1.ª cita × ${money(fee)}`, count: m.autoFee('Referido-Natalia'), amount: m.autoFee('Referido-Natalia') * fee },
@@ -259,7 +263,7 @@
       return { name, fijo, bono: bonos[name], comision: com, funcional: fun, total: fijo + bonos[name] + com + fun };
     });
 
-    return { month, c, g, m, man, gate, rows, gift, bonos, michBonusRaw, comisiones, ft, payout };
+    return { month, c, g, m, man, gate, ticketBonus, rows, gift, bonos, michBonusRaw, comisiones, ft, payout };
   }
 
   // ---------- lo que Finanzas descuenta ----------
