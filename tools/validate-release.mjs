@@ -19,6 +19,7 @@ const files = [
   'js/modules/gift-vouchers.js',
   'js/modules/referral-payments.js',
   'js/modules/receipts.js',
+  'js/modules/received-payments.js',
   'js/modules/trainer-payments.js',
   'js/modules/package-income.js',
   'js/modules/package-load.js',
