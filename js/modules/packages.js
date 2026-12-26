@@ -286,10 +286,10 @@ function renderPaquetes() {
 }
 
 // Historial de abonos del paquete: fecha, valor, medio y quién lo registró.
-function _logAbono(p, valor, medio, fecha) {
+function _logAbono(p, valor, medio, fecha, pagoRecibido) {
   let por = 'Administración';
   try { por = (currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || por; } catch (_) {}
-  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por});
+  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por, ...(pagoRecibido ? {pagoRecibido} : {})});
 }
 
 function usarSesion(idx) {
@@ -559,29 +559,51 @@ function dueInstallmentForAppointment(cita) {
   return { paquete:p, cuota, pendiente, sesion, toca: sesion >= Number(cuota.cobrarAntesSesion), sesionCobro:Number(cuota.cobrarAntesSesion) };
 }
 
-// Registra el pago de una cuota sin ventanas emergentes (desde Hoy).
-function payInstallment(packageId, amount, method) {
+// Registra el pago de una cuota sin ventanas emergentes (desde Hoy y Pagos recibidos).
+// opts = {fecha, pagoRecibido}: con pagoRecibido no se anota dos veces el mismo pago.
+function payInstallment(packageId, amount, method, opts = {}) {
   const paquetes = _getPkAsignados();
   const p = paquetes.find(x => String(x.id) === String(packageId));
   if (!p) return {ok:false, error:'Paquete no encontrado'};
+  if (opts.pagoRecibido && (p.abonos || []).some(a => a.pagoRecibido === opts.pagoRecibido)) return {ok:false, error:'Ese abono ya está anotado en el paquete'};
   const total = Number(p.valorTotal ?? parsePrecio(p.precio || 0));
   const saldo = Math.max(0, total - Number(p.abonado || 0));
   const abono = Math.round(Number(amount || 0));
   if (!abono || abono <= 0 || abono > saldo) return {ok:false, error:'El valor no coincide con el saldo del paquete'};
   p.valorTotal = total;
   p.abonado = Number(p.abonado || 0) + abono;
-  _logAbono(p, abono, method);
+  _logAbono(p, abono, method, opts.fecha, opts.pagoRecibido);
   let porAplicar = abono;
   p.cuotas = (p.cuotas || []).map(cuota => {
     if (porAplicar <= 0 || cuota.estado === 'PAGADA') return cuota;
     const aplica = Math.min(Math.max(0, Number(cuota.valor || 0) - Number(cuota.pagado || 0)), porAplicar);
     porAplicar -= aplica;
     const pagado = Number(cuota.pagado || 0) + aplica;
-    return {...cuota, pagado, estado: pagado >= Number(cuota.valor || 0) ? 'PAGADA' : 'PENDIENTE', fechaPago: today(), medioPago: method || ''};
+    return {...cuota, pagado, estado: pagado >= Number(cuota.valor || 0) ? 'PAGADA' : 'PENDIENTE', fechaPago: opts.fecha || today(), medioPago: method || ''};
   });
   _savePkAsignados(paquetes);
   if (document.getElementById('pkLista')) renderPaquetes();
   return {ok:true, saldo: Math.max(0, total - p.abonado)};
+}
+
+// Quita el abono que se anotó desde Pagos recibidos y devuelve las cuotas, de la última a la primera.
+function revertInstallment(packageId, pagoRecibido) {
+  const paquetes = _getPkAsignados();
+  const p = paquetes.find(x => String(x.id) === String(packageId));
+  const abono = p && pagoRecibido && (p.abonos || []).find(a => a.pagoRecibido === pagoRecibido);
+  if (!abono) return {ok:false};
+  p.abonos = p.abonos.filter(a => a !== abono);
+  p.abonado = Math.max(0, Number(p.abonado || 0) - abono.valor);
+  let porQuitar = abono.valor;
+  p.cuotas = [...(p.cuotas || [])].reverse().map(cuota => {
+    const pagado = Number(cuota.pagado ?? (cuota.estado === 'PAGADA' ? cuota.valor : 0)) || 0, quita = Math.min(pagado, porQuitar);
+    if (!quita) return cuota;
+    porQuitar -= quita;
+    return {...cuota, pagado: pagado - quita, estado: 'PENDIENTE'};
+  }).reverse();
+  _savePkAsignados(paquetes);
+  if (document.getElementById('pkLista')) renderPaquetes();
+  return {ok:true};
 }
 
 function consumeSessionForAppointment(cita) {
@@ -647,6 +669,7 @@ function getAppointmentPackageBadge(cita) {
     OPEN_PACKAGE_LIMIT,
     dueInstallmentForAppointment,
     payInstallment,
+    revertInstallment,
     _getPkPlantillas,
     _savePkAsignados,
     _savePkPlantillas,
