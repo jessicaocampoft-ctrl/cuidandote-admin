@@ -551,11 +551,13 @@ function dueInstallmentForAppointment(cita) {
   return { paquete:p, cuota, pendiente, sesion, toca: sesion >= Number(cuota.cobrarAntesSesion), sesionCobro:Number(cuota.cobrarAntesSesion) };
 }
 
-// Registra el pago de una cuota sin ventanas emergentes (desde Hoy).
+// Registra el pago de una cuota sin ventanas emergentes (desde Hoy y Pagos recibidos).
+// opts = {fecha, pagoRecibido}: con pagoRecibido no se anota dos veces el mismo pago.
 function payInstallment(packageId, amount, method, opts = {}) {
   const paquetes = _getPkAsignados();
   const p = paquetes.find(x => String(x.id) === String(packageId));
   if (!p) return {ok:false, error:'Paquete no encontrado'};
+  if (opts.pagoRecibido && (p.abonos || []).some(a => a.pagoRecibido === opts.pagoRecibido)) return {ok:false, error:'Ese abono ya está anotado en el paquete'};
   const total = Number(p.valorTotal ?? parsePrecio(p.precio || 0));
   const saldo = Math.max(0, total - Number(p.abonado || 0));
   const abono = Math.round(Number(amount || 0));
@@ -565,7 +567,7 @@ function payInstallment(packageId, amount, method, opts = {}) {
   if (!libre) p.valorTotal = total;
   const fecha = opts.fecha || today(), credito = global.PanelPackageIncome?.byCredit?.(p);
   p.abonado = Number(p.abonado || 0) + abono;
-  _logAbono(p, abono, method, fecha, credito ? {saldoFavor:true, noCubre:global.PanelPackageIncome.paidIds(p)} : {});
+  _logAbono(p, abono, method, fecha, {...(credito ? {saldoFavor:true, noCubre:global.PanelPackageIncome.paidIds(p)} : {}), ...(opts.pagoRecibido ? {pagoRecibido:opts.pagoRecibido} : {})});
   let porAplicar = abono;
   p.cuotas = (p.cuotas || []).map(cuota => {
     if (porAplicar <= 0 || cuota.estado === 'PAGADA') return cuota;
@@ -577,6 +579,26 @@ function payInstallment(packageId, amount, method, opts = {}) {
   _savePkAsignados(paquetes);
   if (document.getElementById('pkLista')) renderPaquetes();
   return {ok:true, saldo: Math.max(0, total - p.abonado)};
+}
+
+// Quita el abono que se anotó desde Pagos recibidos y devuelve las cuotas, de la última a la primera.
+function revertInstallment(packageId, pagoRecibido) {
+  const paquetes = _getPkAsignados();
+  const p = paquetes.find(x => String(x.id) === String(packageId));
+  const abono = p && pagoRecibido && (p.abonos || []).find(a => a.pagoRecibido === pagoRecibido);
+  if (!abono) return {ok:false};
+  p.abonos = p.abonos.filter(a => a !== abono);
+  p.abonado = Math.max(0, Number(p.abonado || 0) - abono.valor);
+  let porQuitar = abono.valor;
+  p.cuotas = [...(p.cuotas || [])].reverse().map(cuota => {
+    const pagado = Number(cuota.pagado ?? (cuota.estado === 'PAGADA' ? cuota.valor : 0)) || 0, quita = Math.min(pagado, porQuitar);
+    if (!quita) return cuota;
+    porQuitar -= quita;
+    return {...cuota, pagado: pagado - quita, estado: 'PENDIENTE'};
+  }).reverse();
+  _savePkAsignados(paquetes);
+  if (document.getElementById('pkLista')) renderPaquetes();
+  return {ok:true};
 }
 
 function consumeSessionForAppointment(cita) {
@@ -643,6 +665,7 @@ function getAppointmentPackageBadge(cita) {
     dueInstallmentForAppointment,
     payInstallment,
     setPaymentMethod,
+    revertInstallment,
     _getPkPlantillas,
     _savePkAsignados,
     _savePkPlantillas,

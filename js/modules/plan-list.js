@@ -83,6 +83,8 @@
       _busy = false;
       if (!d || !d.ok || d === before) { notify('No pude revisar los pagos. No guardé el abono; inténtalo otra vez.', 'err'); if (b) { b.disabled = false; b.textContent = 'Guardar abono'; } return; }
     }
+    const igual = (byId(id)?.abonos || []).find(a => Number(a.valor) === valor && normDate(a.fecha) === fecha);
+    if (igual && !confirm(`Este plan ya tiene un abono de ${money(valor)} de ese día${igual.pagoRecibido ? ', traído de Pagos recibidos' : ''}. ¿Es otro pago distinto?`)) return;
     const r = P().payInstallment(id, valor, medio, { fecha });
     if (!r.ok) { notify(r.error || 'No se pudo guardar el abono', 'err'); return; }
     _form = ''; renderPaquetes(); notify(free ? `Abono guardado: ${money(valor)} a favor` : r.saldo ? `Abono guardado. Debe ${money(r.saldo)}` : 'Abono guardado. El plan quedó pagado');

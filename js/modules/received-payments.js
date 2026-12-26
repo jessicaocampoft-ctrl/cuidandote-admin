@@ -3,7 +3,8 @@
  * Pestaña "Pagos recibidos" dentro de Gestión financiera. El servidor lee los avisos
  * que llegan al Gmail de Jessica y propone los pagos; aquí ella los marca, corrige el
  * nombre y confirma. Se guardan en la hoja PagosRecibidos, con el id del correo.
- * Solo ingresos. No marca citas como pagadas ni suma en Finanzas: es para comparar.
+ * Solo ingresos. No suma en Finanzas: es para comparar. Relacionar cada pago con su cita
+ * está en received-payments-links.js.
  */
 (function (global) {
   'use strict';
@@ -25,7 +26,7 @@
   let S = fresh('');
   let _run = 0;
   function fresh(month) {
-    return { token: token(), month, loaded: false, busy: '', error: '', rows: new Map(), dudas: new Map(), checks: new Map(), names: new Map(), editing: '', query: '', searched: false, showDiscarded: false };
+    return { token: token(), month, loaded: false, busy: '', error: '', rows: new Map(), dudas: new Map(), checks: new Map(), names: new Map(), editing: '', query: '', searched: false, showDiscarded: false, relaciones: null };
   }
 
   // ---------- datos ----------
@@ -48,7 +49,7 @@
     try {
       const d = ok(await get('pagosRecibidos', { mes: month }));
       if (run !== _run) return;
-      d.pagos.forEach(p => S.rows.set(p.id, p)); S.loaded = true;
+      d.pagos.forEach(p => S.rows.set(p.id, p)); S.relaciones = d.relaciones || null; S.loaded = true;
     } catch (e) { if (run !== _run) return; S.error = e.message; }
     S.busy = ''; render();
   }
@@ -107,6 +108,11 @@
     }
     S.busy = ''; render();
   }
+  // Lo que usa received-payments-links.js para mostrar y guardar relaciones.
+  const links = () => global.PanelPaymentLinks;
+  const ctx = () => ({ S, render, notify, money, dayName, time, label, detail, today: bogotaToday, post: data => global.PanelApi.fetchJsonWithTimeout(global.PanelConfig.APPS_SCRIPT_URL, {
+    method: 'POST', body: JSON.stringify({ action: 'pagosRecibidosRelacion', token: token(), data })
+  }, 90000) });
   const clean = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   const item = (p, estado) => ({ id: p.id, estado, nombre: clean(nameOf(p)) });
 
@@ -197,15 +203,16 @@
         <button type="button" class="btn btn-teal" data-rp="fetch"${S.busy || !S.loaded ? ' disabled' : ''}>Traer de Bancolombia y Nequi</button></div>
       <div role="status" aria-live="polite">${S.busy ? `<div class="rp-note">${h(S.busy)}</div>` : ''}${S.error ? `<div class="rp-note err">${h(S.error)}${S.loaded ? '' : ' ' + btn('reload', 'Reintentar')}</div>` : ''}</div>
       ${S.loaded ? `<div class="team-stats">${current ? stat('Hoy', money(sum(good.filter(p => p.fecha === day)))) : ''}${stat('Total del mes', money(sum(good)))}${BANKS.map(b => stat(b[1], money(sum(good.filter(p => p.banco === b[1]))))).join('')}</div>
-      ${proposalsHtml()}${doubtsHtml()}
+      ${proposalsHtml()}${doubtsHtml()}${links()?.html(ctx()) || ''}
       <div class="rp-box"><h2>Pagos confirmados</h2>
-        <p class="team-muted" style="margin-bottom:10px">Sirve para comparar con tus cobros. No marca citas como pagadas ni cambia el Resumen de Finanzas.</p>
+        <p class="team-muted" style="margin-bottom:10px">Confirmar un pago no marca citas como pagadas ni cambia el Resumen de Finanzas.</p>
         <input class="rp-input" type="search" data-rp-search placeholder="Buscar por nombre, banco o valor..." aria-label="Buscar pagos" value="${h(S.query)}" style="max-width:none">
         <div id="receivedPaymentsList">${confirmedListHtml()}</div></div>${discardedHtml()}` : ''}`;
   }
 
   // ---------- acciones ----------
   function onClick(e) {
+    if (e.target.closest('[data-rl]')) return void links()?.onClick(e);
     const b = e.target.closest('[data-rp]'); if (!b || b.disabled) return;
     const act = b.dataset.rp, p = S.rows.get(b.dataset.id);
     if (act === 'prev' || act === 'next') {
@@ -229,10 +236,11 @@
   }
   function onInput(e) {
     const d = e.target.dataset;
+    if ('rlSearch' in d) return void links()?.onInput(e);
     if (d.rpName) S.names.set(d.rpName, e.target.value);
     if ('rpSearch' in d) { S.query = e.target.value; $('receivedPaymentsList').innerHTML = confirmedListHtml(); }
   }
-  function onChange(e) { if (e.target.dataset.rpCheck) { S.checks.set(e.target.dataset.rpCheck, e.target.checked); const id = e.target.dataset.rpCheck; render(); document.querySelector(`[data-rp-check="${CSS.escape(id)}"]`)?.focus(); } }
+  function onChange(e) { links()?.onChange(e); if (e.target.dataset.rpCheck) { S.checks.set(e.target.dataset.rpCheck, e.target.checked); const id = e.target.dataset.rpCheck; render(); document.querySelector(`[data-rp-check="${CSS.escape(id)}"]`)?.focus(); } }
 
   function open() {
     document.querySelectorAll('[data-finance-hub-tab]').forEach(b => {
@@ -266,7 +274,7 @@
     panel.className = 'finance-hub-panel'; panel.id = 'receivedPaymentsPanel'; panel.dataset.financeHubPanel = 'recibidos';
     panel.setAttribute('role', 'tabpanel'); panel.hidden = true;
     panel.addEventListener('click', onClick); panel.addEventListener('input', onInput); panel.addEventListener('change', onChange);
-    panel.addEventListener('toggle', e => { if (e.target.matches?.('[data-rp-discarded]')) S.showDiscarded = e.target.open; }, true);
+    panel.addEventListener('toggle', e => { if (e.target.matches?.('[data-rp-discarded]')) S.showDiscarded = e.target.open; links()?.onToggle(e); }, true);
     $('vFinanzas').appendChild(panel);
     return true;
   }
