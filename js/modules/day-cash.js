@@ -32,7 +32,10 @@
     const s = global.PanelPackages.getAppointmentFinancialSummary({ ...c, estado: '', estadoCita: '', pago: '' });
     if (s.giftVoucher || c.estadoPago === 'NO_REQUIERE_PAGO') return { tipo: 'no', texto: s.giftVoucher ? 'La cubre un bono regalo' : 'No requiere pago' };
     if (s.kind === 'package-covered' || s.kind === 'package-balance') return { tipo: 'plan', texto: 'Plan' };
-    const total = num(s.price); if (!(total > 0)) return { tipo: 'no', texto: 'Sin valor para cobrar' };
+    // Lo que pagó un abono del plan no se vuelve a cobrar en la cita.
+    const cubre = Number(global.PanelPackageIncome?.abonoCovers?.(c) || 0);
+    if (cubre && cubre >= num(s.price)) return { tipo: 'plan', texto: 'Pagada con abono' };
+    const total = num(s.price) - cubre; if (!(total > 0)) return { tipo: 'no', texto: 'Sin valor para cobrar' };
     const rows = pagos().filter(p => String(p.CitaID || '') === String(c.id) && !/rechaz/i.test(p.EstadoPago || ''));
     const mine = p => String(p.Observaciones || '').startsWith(OBS), auto = p => /^Sin especificar/.test(p.MedioPago || '');
     const otherRows = rows.filter(p => !mine(p) && !auto(p));

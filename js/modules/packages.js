@@ -192,7 +192,7 @@ function renderPaquetes() {
   const plantillas = _getPkPlantillas();
   const asignados  = _getPkAsignados();
   const hoy = today();
-  const activos   = asignados.filter(p => p.vencimiento >= hoy && getPackageSessionCounts(p).available > 0);
+  const activos   = asignados.filter(p => (!p.vencimiento || p.vencimiento >= hoy) && getPackageSessionCounts(p).available > 0);
   const agotados  = asignados.filter(p => getPackageSessionCounts(p).available <= 0);
   const porVencer = asignados.filter(p => {
     if (getPackageSessionCounts(p).available <= 0) return false;
@@ -220,6 +220,7 @@ function renderPaquetes() {
       : '<div class="empty" style="padding:20px 0"><p>Sin plantillas. Crea una para empezar.</p></div>';
   }
 
+  global.PanelPlanList?.render();
   const pkListaEl = document.getElementById('pkLista');
   if (!pkListaEl) return;
   let lista = asignados;
@@ -245,6 +246,8 @@ function renderPaquetes() {
     const pagoPorSesion = p.modalidadPago === 'PAGO_POR_SESION';
     const pagoColor = saldo > 0 ? '#d97706' : '#059669';
     const cuotas = Array.isArray(p.cuotas) ? p.cuotas : [];
+    // Saldo a favor: abonos que pagan las próximas citas (pago por sesión o plan sin valor).
+    const credito = global.PanelPackageIncome?.creditOf?.(p) || { total:0, left:0 };
     const cuotasHtml = !pagoPorSesion && cuotas.length ? `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(20,184,166,.06);font-size:.75rem;line-height:1.55">${cuotas.map(c => `<div><strong>${esc(c.concepto || ('Cuota ' + c.numero))}:</strong> ${fmtPeso(c.valor || 0)} · <span style="color:${c.estado === 'PAGADA' ? '#059669' : '#d97706'};font-weight:700">${c.estado === 'PAGADA' ? 'Pagada' : 'Pendiente'}</span></div>`).join('')}</div>` : '';
     const _pkWa    = (msg) => pkTel.length >= 7 ? `https://wa.me/57${pkTel.slice(-10)}?text=${encodeURIComponent(msg)}` : null;
     let alerta = '';
@@ -275,7 +278,7 @@ function renderPaquetes() {
         </div>
         <div style="text-align:right">
           <div style="font-family:var(--font-m);font-size:.82rem;color:var(--primary)">${p.abierto ? `Sin número fijo · ${sessionCounts.reserved} agendadas · ${sessionCounts.used} realizadas` : `Sesiones: ${sessionCounts.available} disponibles · ${sessionCounts.reserved} reservadas · ${sessionCounts.used} usadas`}</div>
-          ${pagoPorSesion ? `<div style="font-size:.75rem;color:#0f766e;margin-top:4px">Pago por sesión: <strong>${fmtPeso(p.valorPorSesion || 0)}</strong> · sin saldo global</div>` : valorPaquete > 0 ? `<div style="font-size:.75rem;color:${pagoColor};margin-top:4px">Pagado: <strong>${fmtPeso(abonado)}</strong> · Debe: <strong>${fmtPeso(saldo)}</strong></div>` : ''}
+          ${pagoPorSesion ? `<div style="font-size:.75rem;color:#0f766e;margin-top:4px">Pago por sesión: <strong>${fmtPeso(p.valorPorSesion || 0)}</strong> · ${credito.total > 0 ? `Abonado: <strong>${fmtPeso(credito.total)}</strong> · A favor: <strong>${fmtPeso(credito.left)}</strong>` : 'sin saldo global'}</div>` : valorPaquete > 0 ? `<div style="font-size:.75rem;color:${pagoColor};margin-top:4px">Pagado: <strong>${fmtPeso(abonado)}</strong> · Debe: <strong>${fmtPeso(saldo)}</strong></div>` : ''}
         </div>
       </div>
       <div style="margin:10px 0 4px;background:var(--s2);border-radius:99px;height:8px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${barC};border-radius:99px;transition:width .5s"></div></div>
@@ -286,18 +289,19 @@ function renderPaquetes() {
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
         <span class="btn btn-ghost btn-sm" style="pointer-events:none;opacity:.7">📅 Se reserva al agendar · se usa al atender</span>
         ${p.abierto ? `<button class="btn btn-ghost btn-sm" onclick="PanelPackages.closeOpenPackage('${esc(p.id)}')">Cerrar paquete (terminó el tratamiento)</button>` : ''}
-        ${!pagoPorSesion && valorPaquete > 0 && saldo > 0 ? `<button class="btn btn-teal btn-sm" onclick="PanelPackages.registrarAbonoPaquete('${esc(p.id)}')">💳 Registrar cuota o abono</button>` : ''}
+        ${pagoPorSesion || !valorPaquete || saldo > 0 ? `<button class="btn btn-teal btn-sm" onclick="PanelPackages.registrarAbonoPaquete('${esc(p.id)}')">💳 Registrar abono</button>` : ''}
         <details style="font-size:.78rem;color:var(--muted)"><summary style="cursor:pointer;padding:7px 4px">Corrección administrativa</summary><div style="display:flex;gap:6px;padding-top:7px"><button class="btn btn-ghost btn-sm" onclick="ajustarSesiones('${esc(p.id)}')">Ajustar sesiones</button><button class="btn btn-ghost btn-sm" onclick="borrarPaqueteAsignado('${esc(p.id)}')">Eliminar</button></div></details>
       </div>
+      ${global.PanelPlanList?.abonoForm(p, 'plan') || ''}
     </div>`;
   }).join('');
 }
 
 // Historial de abonos del paquete: fecha, valor, medio y quién lo registró.
-function _logAbono(p, valor, medio, fecha) {
+function _logAbono(p, valor, medio, fecha, extra) {
   let por = 'Administración';
   try { por = (currentAdminUser && (currentAdminUser.nombre || currentAdminUser.name)) || por; } catch (_) {}
-  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por});
+  p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por, ...extra});
 }
 
 // Anota el medio de un abono que se guardó sin él (index -1: el primer pago del paquete).
@@ -317,40 +321,8 @@ function usarSesion(id) {
   renderPaquetes(); toast(`Sesión registrada: ${p.consumidas}/${p.sesiones}`);
 }
 
-function registrarAbonoPaquete(id) {
-  const paquetes = _getPkAsignados();
-  const p = _paqueteDe(paquetes, id);
-  if (!p) return;
-  const total = Number(p.valorTotal ?? parsePrecio(p.precio || 0));
-  const actual = Number(p.abonado || 0);
-  const saldo = Math.max(0, total - actual);
-  const valor = prompt(`Abono de "${p.nombre}" (${p.paciente})\nSaldo actual: ${fmtPeso(saldo)}\n¿Cuánto recibió?`, '');
-  if (valor === null) return;
-  const abono = parsePrecio(valor);
-  if (!abono || abono <= 0 || abono > saldo) { toast('Ingresa un abono válido que no supere el saldo','err'); return; }
-  const fecha = prompt('¿Qué día lo recibió? (año-mes-día)', today());
-  if (fecha === null) return;
-  const dia = fecha.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || isNaN(new Date(dia + 'T12:00:00')) || dia > today()) { toast('Escribe la fecha así: ' + today() + ', sin pasar de hoy','err'); return; }
-  p.valorTotal = total;
-  p.abonado = actual + abono;
-  _logAbono(p, abono, '', dia);
-  if (Array.isArray(p.cuotas) && p.cuotas.length) {
-    let porAplicar = abono;
-    p.cuotas = p.cuotas.map(cuota => {
-      if (porAplicar <= 0 || cuota.estado === 'PAGADA') return cuota;
-      const valorCuota = Number(cuota.valor || 0);
-      const yaPagado = Number(cuota.pagado || 0);
-      const aplica = Math.min(Math.max(0, valorCuota - yaPagado), porAplicar);
-      porAplicar -= aplica;
-      const pagado = yaPagado + aplica;
-      return {...cuota, pagado, estado: pagado >= valorCuota ? 'PAGADA' : 'PENDIENTE'};
-    });
-  }
-  _savePkAsignados(paquetes);
-  renderPaquetes();
-  toast(`Abono registrado. Saldo: ${fmtPeso(total - p.abonado)}`);
-}
+// Abre el formulario de abono (plan-list.js). Todos los abonos se guardan con payInstallment.
+function registrarAbonoPaquete(id) { global.PanelPlanList.open('plan', encodeURIComponent(id)); }
 
 function _normalizarPaciente(value) {
   return String(value || '').trim().toLocaleLowerCase('es-CO').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
@@ -405,10 +377,12 @@ function getAppointmentFinancialSummary(cita) {
   if (packageRecord?.modalidadPago === 'PAGO_POR_SESION') {
     const session = used?.record?.sesion || Math.min(Number(packageRecord.sesiones || 0), Number(packageRecord.consumidas || 0) + 1);
     const specialPrice = Number(packageRecord.valorPorSesion || price || 0);
+    const cubre = Number(global.PanelPackageIncome?.abonoCovers?.(cita) || 0);
+    if (!paid && cubre > 0 && cubre + paidAmount >= specialPrice) return {kind:'package-session-paid', label:`Paquete pago por sesión · ${_sessionOf(packageRecord, session)} pagada con abono`, price:specialPrice, packageRecord};
     const sessionPaid = paid || (specialPrice > 0 && paidAmount >= specialPrice);
     return sessionPaid
       ? {kind:'package-session-paid', label:`Paquete pago por sesión · ${_sessionOf(packageRecord, session)} pagada`, price:specialPrice, packageRecord}
-      : {kind:'package-session-due', label:`Paquete pago por sesión · ${_sessionOf(packageRecord, session)} · cobrar hoy ${_formatMoney(specialPrice)}`, price:specialPrice, packageRecord, appointmentBalance:Math.max(0, specialPrice - paidAmount), paidAmount};
+      : {kind:'package-session-due', label:`Paquete pago por sesión · ${_sessionOf(packageRecord, session)} · cobrar hoy ${_formatMoney(Math.max(0, specialPrice - paidAmount - cubre))}`, price:specialPrice, packageRecord, appointmentBalance:Math.max(0, specialPrice - paidAmount - cubre), paidAmount};
   }
   if (packageRecord && packageBalance <= 0) {
     const session = used?.record?.sesion || Math.min(Number(packageRecord.sesiones || 0), Number(packageRecord.consumidas || 0) + 1);
@@ -578,24 +552,27 @@ function dueInstallmentForAppointment(cita) {
 }
 
 // Registra el pago de una cuota sin ventanas emergentes (desde Hoy).
-function payInstallment(packageId, amount, method) {
+function payInstallment(packageId, amount, method, opts = {}) {
   const paquetes = _getPkAsignados();
   const p = paquetes.find(x => String(x.id) === String(packageId));
   if (!p) return {ok:false, error:'Paquete no encontrado'};
   const total = Number(p.valorTotal ?? parsePrecio(p.precio || 0));
   const saldo = Math.max(0, total - Number(p.abonado || 0));
   const abono = Math.round(Number(amount || 0));
-  if (!abono || abono <= 0 || abono > saldo) return {ok:false, error:'El valor no coincide con el saldo del paquete'};
-  p.valorTotal = total;
+  // Pago por sesión o plan sin valor: no hay saldo que cobrar; el abono queda a favor.
+  const libre = p.modalidadPago === 'PAGO_POR_SESION' || !(total > 0);
+  if (!abono || abono <= 0 || (!libre && abono > saldo)) return {ok:false, error:'El valor no coincide con el saldo del paquete'};
+  if (!libre) p.valorTotal = total;
+  const fecha = opts.fecha || today(), credito = global.PanelPackageIncome?.byCredit?.(p);
   p.abonado = Number(p.abonado || 0) + abono;
-  _logAbono(p, abono, method);
+  _logAbono(p, abono, method, fecha, credito ? {saldoFavor:true, noCubre:global.PanelPackageIncome.paidIds(p)} : {});
   let porAplicar = abono;
   p.cuotas = (p.cuotas || []).map(cuota => {
     if (porAplicar <= 0 || cuota.estado === 'PAGADA') return cuota;
     const aplica = Math.min(Math.max(0, Number(cuota.valor || 0) - Number(cuota.pagado || 0)), porAplicar);
     porAplicar -= aplica;
     const pagado = Number(cuota.pagado || 0) + aplica;
-    return {...cuota, pagado, estado: pagado >= Number(cuota.valor || 0) ? 'PAGADA' : 'PENDIENTE', fechaPago: today(), medioPago: method || ''};
+    return {...cuota, pagado, estado: pagado >= Number(cuota.valor || 0) ? 'PAGADA' : 'PENDIENTE', fechaPago: fecha, medioPago: method || ''};
   });
   _savePkAsignados(paquetes);
   if (document.getElementById('pkLista')) renderPaquetes();
