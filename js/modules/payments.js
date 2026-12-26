@@ -560,6 +560,7 @@ function openPago(citaId) {
 
   global.PanelPayments = Object.freeze({
     loadOperationsData,
+    keepOperationsData: () => saveOperationsCache(operationsData),
     setupOperationsModuleUI,
     paymentAccountLabel,
     maskAccountNumber,

@@ -56,11 +56,11 @@
     U.data = collect();
     U.props = global.PanelPaymentMatch.match({ pagos: [...X.S.rows.values()].filter(p => p.estado === 'CONFIRMADO'), citas: U.data.citas, paquetes: U.data.paquetes, relaciones: X.S.relaciones });
   }
-  async function prepare(force) {
+  async function prepare() {
     if (_loading) return _loading;
     _loading = (async () => {
       U.warn = '';
-      try { await global.PanelPayments?.loadOperationsData?.({ force: !!force }); } catch (_) {}
+      try { await global.PanelPayments?.loadOperationsData?.({ force: true }); } catch (_) {}
       if (!pagosRegistrados().length) U.warn = 'No pude cargar los pagos que ya están registrados en las citas. Los saldos pueden salir mal; actualiza antes de registrar.';
       U.ready = true; _loading = null; X.render();
     })();
@@ -222,7 +222,7 @@
   function applyCita(x) { try { const c = allData.citas.find(k => String(k.id) === String(x.id)); if (c) Object.assign(c, { estado: x.estado, pago: x.pago, estadoPago: x.estadoPago, estadoCita: x.estadoCita });
       const k = 'no_pago_' + x.id, on = !!kvGet(k);
       if (x.noPago === true && !on) kvSet(k, JSON.stringify({ at: new Date().toISOString(), por: 'Pagos recibidos' })); else if (x.noPago === false && on) kvRemove(k); } catch (_) {} }
-  async function reloadPayments() { X.S.busy = 'Actualizando saldos…'; X.render(); await prepare(true); X.S.busy = ''; }
+  async function reloadPayments() { X.S.busy = 'Actualizando saldos…'; X.render(); await prepare(); X.S.busy = ''; }
 
   async function onClick(e) {
     const b = e.target.closest('[data-rl]'); if (!b || b.disabled || !X) return false;

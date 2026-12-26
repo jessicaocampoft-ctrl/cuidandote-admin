@@ -80,7 +80,7 @@ if (!payments.includes('planPersonalizado')) fail('falta el soporte de planes co
 if (!team.includes('teamLoadPromise')) fail('falta el control de carga de colaboradores');
 if (!html.includes('js/modules/payments.js') || !html.includes('js/modules/team.js')) fail('faltan módulos críticos en el panel');
 if (!html.includes('session.js?v=20261214-login-error-real')) fail('la sesión no tiene una versión actualizada para evitar caché antiguo');
-if (!html.includes('payments.js?v=20261226-efectivo')) fail('pagos no tiene una versión actualizada para evitar caché antiguo');
+if (!html.includes('payments.js?v=20261226-unido')) fail('pagos no tiene una versión actualizada para evitar caché antiguo');
 if (!html.includes('message-library.js?v=20261001-persistent-delete') || !messages.includes('_mensajesDisponibles')) fail('falta la biblioteca de atención al cliente');
 if (!packages.includes('reserveSessionForAppointment') || !packages.includes('reservasCitas')) fail('falta el consecutivo de sesiones reservadas para paquetes');
 if (!fs.readFileSync(`${root}/js/modules/agenda.js`, 'utf8').includes('Citas canceladas')) fail('falta la sección separada para citas canceladas');

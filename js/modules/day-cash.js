@@ -110,6 +110,7 @@
       if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar cómo pagó');
       Object.assign(c, r.cita); if ('pago' in c) c.pago = r.cita.estadoPago;
       operationsData.pagos = [...r.pagos, ...pagos().filter(p => String(p.CitaID || '') !== id)];
+      global.PanelPayments?.keepOperationsData?.(); // si no, otra pantalla recupera la lista de antes
       if (r.noPago) kvSet('no_pago_' + id, JSON.stringify({ at: new Date().toISOString(), por: 'Cierre del día' })); else if (kvGet('no_pago_' + id)) kvRemove('no_pago_' + id);
       delete _pick[id];
       notify(r.noPago ? 'Anotado: quedó debiendo. No se aprobará sola.' : 'Pago anotado');
