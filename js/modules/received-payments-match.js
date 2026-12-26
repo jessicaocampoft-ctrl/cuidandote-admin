@@ -65,21 +65,26 @@
     // Lo que todavía puede cubrir un pago: lo que falta o, si ya figura pagada, su precio.
     const citas = data.citas.map(c => {
       const free = Math.max(0, c.precio - (linked['cita|' + c.id] || 0));
-      return { ...c, target: c.falta > 0 ? Math.min(c.falta, free) : free };
+      return { ...c, day: dayNum(c.fecha), target: c.falta > 0 ? Math.min(c.falta, free) : free };
     }).filter(c => c.target > 0 && c.fecha);
+    const levels = new Map();   // mismo pagador y paciente: se compara una sola vez
     const pagos = data.pagos.filter(p => !p.propio && !done.has(p.id)), out = {};
     pagos.forEach(p => { out[p.id] = options(p); });
     contested(pagos, out);
     return out;
 
-    function level(p, name) { const m = mem[key(p.nombre)] || mem[key(p.nombreAviso)]; return m && m.has(key(name)) ? 'memoria' : nameLevel(p.nombre, name); }
+    function level(p, name) {
+      const id = p.nombre + '|' + (p.nombreAviso || '') + '|' + name;
+      if (!levels.has(id)) { const m = mem[key(p.nombre)] || mem[key(p.nombreAviso)]; levels.set(id, m && m.has(key(name)) ? 'memoria' : nameLevel(p.nombre, name)); }
+      return levels.get(id);
+    }
     function opt(destinos, valuePts, valueText, who, t, extra) {
       const text = [valueText, t && t.text, NAME_TEXT[who]].filter(Boolean).join(', ');
       return { destinos, score: valuePts + NAME_PTS[who] + (t ? t.pts : 0) + (extra?.pts || 0), who, exact: valuePts >= 30, dias: t ? Math.abs(t.d) : 99, near: !!t?.near, motivo: text.charAt(0).toUpperCase() + text.slice(1), avisos: extra?.avisos || [] };
     }
     function options(p) {
       const list = [], noName = !words(p.nombre).length;
-      const window = citas.map(c => ({ c, t: timing(p, c.fecha, c.hora), who: level(p, c.nombre) })).filter(x => x.t.d >= -BEFORE && x.t.d <= AFTER);
+      const day = dayNum(p.fecha), window = citas.filter(c => c.day - day >= -BEFORE && c.day - day <= AFTER).map(c => ({ c, t: timing(p, c.fecha, c.hora), who: level(p, c.nombre) }));
       window.forEach(({ c, t, who }) => {
         const dest = v => [{ tipo: 'cita', id: c.id, valor: v }], paid = { pts: PAID_PTS[c.pagada] };
         if (same(p.valor, c.target)) { if (who || !t.d) list.push(opt(dest(c.target), 40, 'coincide el valor', who, t, paid)); return; }
