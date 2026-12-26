@@ -114,7 +114,7 @@
       const tels = new Set(pool.filter(x => x.who !== 'algo' && x.c.tel).map(x => x.c.tel));
       window.forEach(x => { if (!x.who && x.c.tel && tels.has(x.c.tel) && x.c.target < p.valor) pool.push(x); });
       // Dos personas atendidas a la misma hora: una pudo pagar por las dos. Siempre lo decide ella.
-      const hours = new Set(pool.filter(x => x.who === 'si' || x.who === 'memoria').map(x => x.c.fecha + '|' + x.c.hora)), extra = window.filter(x => !x.who && x.c.hora && x.c.pagada !== 'si' && hours.has(x.c.fecha + '|' + x.c.hora) && x.c.target < p.valor && !pool.includes(x));
+      const hours = new Set(pool.filter(x => x.who === 'si' || x.who === 'memoria').map(x => x.c.fecha + '|' + x.c.hora)), extra = window.filter(x => !x.who && x.c.hora && (data.conPagadas || x.c.pagada !== 'si') && hours.has(x.c.fecha + '|' + x.c.hora) && x.c.target < p.valor && !pool.includes(x));
       extra.forEach(x => { x.junto = true; pool.push(x); });
       const groups = {};
       pool.forEach(x => { const strong = x.junto || x.who !== 'algo' || (x.c.tel && tels.has(x.c.tel)); const k = strong ? '*' : key(x.c.nombre); (groups[k] = groups[k] || []).push(x); });

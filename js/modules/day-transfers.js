@@ -52,6 +52,7 @@
   // ---------- proponer ----------
   const cita = id => (allData.citas || []).find(c => String(c.id) === String(id));
   function noted(c) { const e = global.PanelDayCash.estado(c); return e.tipo !== 'pago' || !e.falta || e.partes.some(p => p.medio !== 'Quedó debiendo'); }
+  function sameMedio(c, p) { const e = global.PanelDayCash.estado(c), m = p.forma === 'tarjeta' ? 'Tarjeta' : p.banco; return [...(e.partes || []), ...(e.otros || [])].some(x => x.medio === m); }
   function proposals(date) {
     const d = day(date); if (!d) return null;
     const citas = (allData.citas || []).filter(c => normDate(c.fecha) === date);
@@ -61,14 +62,16 @@
     const used = new Set(_rel.map(r => r.pago)), no = new Set(noes()), byCita = {}, rest = [];
     const libres = d.pagos.filter(p => p.estado !== 'DESCARTADO' && !p.propio && !used.has(p.id));
     let found = {};
-    if (libres.length) { const all = global.PanelPaymentLinks.collect(); found = global.PanelPaymentMatch.match({ pagos: libres, citas: all.citas.filter(c => !c.noAsistio), paquetes: all.paquetes, relaciones: _rel }); }
+    if (libres.length) { const all = global.PanelPaymentLinks.collect(); found = global.PanelPaymentMatch.match({ pagos: libres, citas: all.citas.filter(c => !c.noAsistio), paquetes: all.paquetes, relaciones: _rel, conPagadas: true }); }
     libres.forEach(p => {
       const ops = (found[p.id]?.opciones || []).filter(o => o.exact || o.who === 'si' || o.who === 'memoria');
       const here = ops.filter(o => o.destinos.every(x => x.tipo === 'cita' && normDate(cita(x.id)?.fecha) === date));
       const open = here.filter(o => o.destinos.every(x => cita(x.id) && !noted(cita(x.id)) && !no.has(p.id + '|' + x.id)));
       open.forEach(o => o.destinos.forEach(x => (byCita[x.id] = byCita[x.id] || []).push({ p, o, otras: open.filter(q => q !== o) })));
       if (open.length) return;
-      const ya = here.find(o => o.exact && o.destinos.length === 1 && noted(cita(o.destinos[0].id)) && !no.has(p.id + '|' + o.destinos[0].id));
+      // Lo que ella ya anotó a mano: primero las citas marcadas con el mismo medio de este pago.
+      const hechas = here.filter(o => (o.exact || o.destinos.length > 1) && o.destinos.every(x => noted(cita(x.id)) && !no.has(p.id + '|' + x.id)));
+      const ya = hechas.find(o => o.destinos.every(x => sameMedio(cita(x.id), p))) || hechas.find(o => o.destinos.length === 1);
       rest.push({ p, ya, otra: ya ? null : ops.find(o => !here.includes(o)) });
     });
     _calc = { key, pay, data: { byCita, rest, propios: d.pagos.filter(p => p.propio && p.estado !== 'DESCARTADO' && !used.has(p.id)).length } };
@@ -118,7 +121,7 @@
     const r = proposals(date), mine = d.pagos.filter(p => _rel.some(x => x.pago === p.id && x.destinos.some(y => normDate(cita(y.id)?.fecha) === date)));
     const row = ({ p, ya, otra }) => {
       let t = 'No encontré su cita en este día.', a = '';
-      if (ya) { const id = ya.destinos[0].id; t = `Parece el que ya anotaste en la cita de ${who(id)}. No se suma otra vez.`; a = btn(`yes('${attr(p.id)}','${attr(id)}',true)`, 'Es ese mismo') + btn(`no('${attr(p.id)}','${attr(id)}')`, 'No es'); }
+      if (ya) { const id = ya.destinos[0].id; t = `Parece el que ya anotaste en la cita de ${ya.destinos.map(x => who(x.id)).join(' y en la de ')}. No se suma otra vez.`; a = btn(`yes('${attr(p.id)}','${attr(ya.destinos.map(x => x.id).join('|'))}',true)`, 'Es ese mismo') + btn(`no('${attr(p.id)}','${attr(id)}')`, 'No es'); }
       else if (otra) { const x = otra.destinos[0], c = x.tipo === 'cita' && cita(x.id); t = x.tipo === 'paquete' ? 'Puede ser un abono a un plan. Relaciónalo en Pagos recibidos.' : c ? `Puede ser de ${h(c.nombre)}, ${h(dayName(normDate(c.fecha)))}.` : t; }
       return `<li data-dt="${h(p.id)}"><span>${said(p)}. ${t}${fee(p)}</span>${a ? `<span class="dt-acts">${a}</span>` : ''}</li>`;
     };
