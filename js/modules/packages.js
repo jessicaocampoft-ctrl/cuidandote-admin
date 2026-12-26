@@ -300,6 +300,16 @@ function _logAbono(p, valor, medio, fecha) {
   p.abonos = (Array.isArray(p.abonos) ? p.abonos : []).concat({fecha:fecha || today(), valor, medio:medio || '', por});
 }
 
+// Anota el medio de un abono que se guardó sin él (index -1: el primer pago del paquete).
+// Solo cambia el medio: ni el valor, ni la fecha, ni el saldo.
+function setPaymentMethod(id, index, medio) {
+  const paquetes = _getPkAsignados(), p = _paqueteDe(paquetes, id), abono = index >= 0 ? p?.abonos?.[index] : null;
+  if (!p || (index >= 0 && !abono)) return false;
+  if (abono) abono.medio = medio; else p.medioPrimerPago = medio;
+  _savePkAsignados(paquetes);
+  return true;
+}
+
 function usarSesion(id) {
   const a = _getPkAsignados(); const p = _paqueteDe(a, id); if (!p) return;
   if ((p.consumidas||0) >= p.sesiones) { toast('Paquete agotado','err'); return; }
@@ -655,6 +665,7 @@ function getAppointmentPackageBadge(cita) {
     OPEN_PACKAGE_LIMIT,
     dueInstallmentForAppointment,
     payInstallment,
+    setPaymentMethod,
     _getPkPlantillas,
     _savePkAsignados,
     _savePkPlantillas,

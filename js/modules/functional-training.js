@@ -342,5 +342,5 @@
   global.renderEntrenamientoFuncional = render;
   global.guardarMiembroEntrenamiento = saveMember;
   global.reservarClaseEntrenamiento = reserveClass;
-  global.PanelFunctionalTraining = Object.freeze({ render, focusNewMember, updateEnrollmentPreview, setSlot, changeBooking, renew, registerPayment, toggleMember, getFinanceSummary, getMonthlyRevenue, getMonthlyShare, renderFinanceCard });
+  global.PanelFunctionalTraining = Object.freeze({ payments: () => { const d = read(); return d.payments.map(p => ({ ...p, nombre:(d.members.find(m => m.id === p.memberId) || {}).name || '' })); }, render, focusNewMember, updateEnrollmentPreview, setSlot, changeBooking, renew, registerPayment, toggleMember, getFinanceSummary, getMonthlyRevenue, getMonthlyShare, renderFinanceCard });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -150,6 +150,7 @@
       <strong class="pc-hour">${escHtml(c.hora || '—')}</strong>
       <div class="pc-who"><b>${escHtml(c.nombre || 'Paciente')}</b><span>${escHtml(c.servicio || '')}${c.estado ? ' · ' + escHtml(c.estado) : ''}</span>${note}${packageLine(c)}</div>
       <div class="pc-pills" role="group" aria-label="¿Quién atendió a ${escHtml(c.nombre || 'esta persona')}?">${buttons}${noShow}</div>
+      ${isNoShow(c) || choice === NO_SHOW ? '' : global.PanelDayCash?.payLine(c) || ''}
     </div>`;
   }
 
@@ -185,6 +186,7 @@
           <div class="pc-legends">${legend}</div>
         </div>
         ${body}
+        ${global.PanelDayCash?.renderCaja(date) || ''}
       </div>
     </details>`;
   }
@@ -313,7 +315,7 @@
     const counts = global.PanelPackages?.getPackageSessionCounts?.(p) || {};
     const left = Math.max(0, Number(counts.available ?? 0));
     const tail = p.abierto ? '' : ` · le quedan ${left} sin agendar`;
-    if (f.kind === 'package-session-due') {
+    if (f.kind === 'package-session-due' && !global.PanelDayCash?.activa()) {
       const amount = Math.round(Number(f.appointmentBalance ?? f.price ?? 0));
       const busy = _paying.has(String(c.id));
       return `<span class="pc-pkg due">📦 ${escHtml(String(f.label).replace(/^Paquete pago por sesión · /, ''))}${tail}</span>
@@ -465,7 +467,7 @@
     document.head.appendChild(style);
   }
 
-  global.PanelProfessionalClose = Object.freeze({ payPackageSession, payInstallment,
+  global.PanelProfessionalClose = Object.freeze({ date: currentDate, payPackageSession, payInstallment,
     renderSection, renderHoursSection, acceptHours, acceptedHours, summary, choose, setDate, save,
     reload: () => { _error = ''; return load(true); },
     colorFor, professionals

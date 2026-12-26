@@ -276,7 +276,8 @@ function fillPaymentSelectors(selectedId = '') {
   }
   const medioSel = document.getElementById('payMedioPago');
   if (medioSel) {
-    medioSel.innerHTML = (operationsData.cuentas || []).filter(a => (a.Estado || 'Activa') === 'Activa').map(a => `<option value="${esc(a.Medio)}" data-account="${esc(a.ID)}">${esc(a.Medio)} · ${esc(maskAccountNumber(a.Numero))}</option>`).join('');
+    medioSel.innerHTML = (operationsData.cuentas || []).filter(a => (a.Estado || 'Activa') === 'Activa').map(a => `<option value="${esc(a.Medio)}" data-account="${esc(a.ID)}">${esc(a.Medio)} · ${esc(maskAccountNumber(a.Numero))}</option>`).join('')
+      + ['Efectivo', 'Tarjeta'].filter(m => !(operationsData.cuentas || []).some(a => a.Medio === m && (a.Estado || 'Activa') === 'Activa')).map(m => `<option value="${m}">${m}</option>`).join('');
   }
   prefillPaymentFromAppointment();
   renderPaymentAppointmentList();
@@ -370,7 +371,7 @@ async function saveManualPayment(mode = 'verify') {
   try {
     const proofFile = await readPaymentProofFile();
     if (proofFile?.error) throw new Error(proofFile.error);
-    if (!proofFile && !ref) throw new Error('Sin archivo adjunto: escribe una referencia u observación del pago.');
+    if (!proofFile && !ref && medioPago !== 'Efectivo') throw new Error('Sin archivo adjunto: escribe una referencia u observación del pago.');
 
     const accountId = medioEl?.selectedOptions?.[0]?.dataset?.account || '';
     const payload = {

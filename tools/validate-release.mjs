@@ -17,6 +17,7 @@ const files = [
   'js/modules/additional-services.js',
   'js/modules/package-recommendations.js',
   'js/modules/gift-vouchers.js',
+  'js/modules/day-cash.js',
   'js/modules/referral-payments.js',
   'js/modules/receipts.js',
   'js/modules/received-payments.js',
@@ -76,16 +77,16 @@ if (!payments.includes('planPersonalizado')) fail('falta el soporte de planes co
 if (!team.includes('teamLoadPromise')) fail('falta el control de carga de colaboradores');
 if (!html.includes('js/modules/payments.js') || !html.includes('js/modules/team.js')) fail('faltan módulos críticos en el panel');
 if (!html.includes('session.js?v=20261214-login-error-real')) fail('la sesión no tiene una versión actualizada para evitar caché antiguo');
-if (!html.includes('payments.js?v=20260929-payment-custom-plan')) fail('pagos no tiene una versión actualizada para evitar caché antiguo');
+if (!html.includes('payments.js?v=20261226-efectivo')) fail('pagos no tiene una versión actualizada para evitar caché antiguo');
 if (!html.includes('message-library.js?v=20261001-persistent-delete') || !messages.includes('_mensajesDisponibles')) fail('falta la biblioteca de atención al cliente');
 if (!packages.includes('reserveSessionForAppointment') || !packages.includes('reservasCitas')) fail('falta el consecutivo de sesiones reservadas para paquetes');
 if (!fs.readFileSync(`${root}/js/modules/agenda.js`, 'utf8').includes('Citas canceladas')) fail('falta la sección separada para citas canceladas');
-if (!html.includes('packages.js?v=20261226-por-id') || !html.includes('appointment-create.js?v=20261221-acompanante')) fail('falta la versión de caché para vincular paquetes');
+if (!html.includes('packages.js?v=20261226-medio') || !html.includes('appointment-create.js?v=20261221-acompanante')) fail('falta la versión de caché para vincular paquetes');
 if (!html.includes('waitlist.js?v=20261010-pending-scheduling') || !waitlist.includes('Pendientes por agendar')) fail('falta la lista de pendientes por agendar');
 if (!dailyControl.includes("showView('espera')")) fail('falta el acceso rápido a pendientes por agendar');
 if (!functionalTraining.includes('CAPACITY = 4') || !functionalTraining.includes("'05:00'")) fail('falta la capacidad u horario del entrenamiento funcional');
 if (!functionalTraining.includes('plan3') || !functionalTraining.includes('185000') || !functionalTraining.includes('215000') || !functionalTraining.includes('240000')) fail('faltan los planes de entrenamiento funcional');
-if (!html.includes('vEntrenamiento') || !html.includes('functional-training.js?v=20261206-pagos-reales')) fail('falta el módulo de entrenamiento funcional en el panel');
+if (!html.includes('vEntrenamiento') || !html.includes('functional-training.js?v=20261226-caja')) fail('falta el módulo de entrenamiento funcional en el panel');
 if (!adminProfile.includes('sidebar-management.js?v=20261216-menu-6')) fail('el menú de comisiones puede conservar una versión anterior en caché');
 if (!fs.readFileSync(`${root}/js/modules/sidebar-management.js`, 'utf8').includes("id:'commercial', label:'Comercial', items:['sb-comisiones'")) fail('Comisiones no está agrupado dentro de Comercial');
 if (!fs.readFileSync(`${root}/js/modules/commissions-hub.js`, 'utf8').includes("['referidos', 'Referidos']")) fail('falta la pestaña de Referidos dentro de Comisiones');
