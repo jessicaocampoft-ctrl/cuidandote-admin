@@ -93,7 +93,17 @@ function renderFinanzas() {
     const peso = v => (v < 0 ? '− $' : '$') + Math.abs(Math.round(v)).toLocaleString('es-CO');
     const queda = team ? cobradoMes - team.rest : 0;
     teamEl.innerHTML = team ? `<div style="height:1px;background:var(--border);margin:14px 0 10px"></div><div style="display:flex;flex-direction:column;gap:8px">
-      ${resRow('Entró este mes (ya sin referidos)', peso(cobradoMes), '')}
+      ${(() => {
+        // Lo que ya se restó de "Entró este mes" (referidos del equipo, entrenadores y otros), en su propia línea.
+        const desc = global.PanelReferralPayments?.monthTotal?.(m, y, true) || 0;
+        if (!(desc > 0)) return resRow('Entró este mes', peso(cobradoMes), '');
+        const ent = (team.entrenadores || []).reduce((s, x) => s + x.monto, 0), eq = team.already || 0, otros = desc - ent - eq;
+        return resRow('Ingresos del mes', peso(cobradoMes + desc), '')
+          + (eq > 0 ? resRow('Referidos del equipo', '− ' + peso(eq), 'color:#7c3aed') : '')
+          + (ent > 0 ? resRow('Pagos a entrenadores', '− ' + peso(ent), 'color:#7c3aed') : '')
+          + (Math.abs(otros) >= 1 ? resRow('Otros pagos por referidos', '− ' + peso(otros), 'color:#7c3aed') : '')
+          + resRow('Entró este mes, ya sin referidos ni entrenadores', peso(cobradoMes), 'font-weight:600');
+      })()}
       ${resRow('Comisiones y bonos del equipo', '− ' + peso(team.rest), 'color:#7c3aed')}
       ${resRow('Te queda después de comisiones', peso(queda), 'font-weight:700;color:' + (queda >= 0 ? 'var(--primary)' : '#ef4444'))}
       ${(() => {
