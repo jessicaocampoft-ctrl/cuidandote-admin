@@ -62,9 +62,9 @@
     const used = new Set(_rel.map(r => r.pago)), no = new Set(noes()), byCita = {}, rest = [];
     const libres = d.pagos.filter(p => p.estado !== 'DESCARTADO' && !p.propio && !used.has(p.id));
     let found = {};
-    if (libres.length) { const all = global.PanelPaymentLinks.collect(); found = global.PanelPaymentMatch.match({ pagos: libres, citas: all.citas.filter(c => !c.noAsistio), paquetes: all.paquetes, relaciones: _rel, conPagadas: true }); }
+    if (libres.length) { const all = global.PanelPaymentLinks.collect(); found = global.PanelPaymentMatch.match({ pagos: libres, citas: all.citas.filter(c => !c.noAsistio), paquetes: all.paquetes, sesiones: all.sesiones, relaciones: _rel, conPagadas: true }); }
     libres.forEach(p => {
-      const ops = (found[p.id]?.opciones || []).filter(o => o.exact || o.who === 'si' || o.who === 'memoria');
+      const ops = (found[p.id]?.opciones || []).filter(o => o.exact || o.salida || o.who === 'si' || o.who === 'memoria');
       const here = ops.filter(o => o.destinos.every(x => x.tipo === 'cita' && normDate(cita(x.id)?.fecha) === date));
       const open = here.filter(o => o.destinos.every(x => cita(x.id) && !noted(cita(x.id)) && !no.has(p.id + '|' + x.id)));
       open.forEach(o => o.destinos.forEach(x => (byCita[x.id] = byCita[x.id] || []).push({ p, o, otras: open.filter(q => q !== o) })));
@@ -105,6 +105,8 @@
         acts += btn(`yes('${attr(p.id)}','${attr(combo.o.destinos.map(x => x.id).join('|'))}')`, combo.o.destinos.length === 2 ? 'Sí, es de los dos' : `Sí, es de los ${combo.o.destinos.length}`, 'yes');
         if (single) acts += btn(`yes('${attr(p.id)}','${attr(id)}')`, `Solo de ${first(id)}`);
       } else {
+        if (single.o.hora) text += ` ${single.o.hora.charAt(0).toUpperCase() + single.o.hora.slice(1)}.`;
+        if (!single.o.exact && single.o.dif) text += single.o.dif > 0 ? ' El valor es mayor: puede ser de dos personas o de un plan.' : ' El valor no coincide.';
         text += dif(single.o, p);
         if (others.length) text += ` También puede ser de ${others.map(who).join(' o de ')}: elige tú.`;
         acts += btn(`yes('${attr(p.id)}','${attr(id)}')`, others.length ? `Es de ${first(id)}` : 'Sí, es este', others.length ? '' : 'yes');

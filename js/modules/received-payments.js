@@ -108,6 +108,17 @@
     }
     S.busy = ''; render();
   }
+  // Confirma y, en el mismo paso, relaciona cada pago con la cita que se veía elegida.
+  async function confirmAll(list) {
+    const S0 = S, rel = links()?.chosen(list.map(p => p.id)) || [];
+    await save(list.map(x => item(x, 'CONFIRMADO')), list.length === 1 ? 'Pago confirmado' : `${list.length} pagos confirmados`);
+    if (S !== S0) return;
+    const go = rel.filter(r => S.rows.get(r.pago)?.estado === 'CONFIRMADO'); if (!go.length) return;
+    const before = S.error, r = await links().linkMany(go); if (S !== S0) return;
+    S.error = [before, r.bad.length ? `Los pagos quedaron confirmados, pero ${go.length - r.n} ${go.length - r.n === 1 ? 'no se pudo relacionar' : 'no se pudieron relacionar'}: ${r.bad[0]}` : ''].filter(Boolean).join(' ');
+    if (!S.error) notify(`${r.n} ${r.n === 1 ? 'pago relacionado con su cita' : 'pagos relacionados con su cita'}`);
+    render();
+  }
   // Lo que usa received-payments-links.js para mostrar y guardar relaciones.
   const links = () => global.PanelPaymentLinks;
   const ctx = () => ({ S, render, notify, money, dayName, time, label, detail, today: bogotaToday, post: data => global.PanelApi.fetchJsonWithTimeout(global.PanelConfig.APPS_SCRIPT_URL, {
@@ -152,18 +163,18 @@
 
   function proposalsHtml() {
     const list = by('PENDIENTE'); if (!list.length) return S.searched && !S.error ? '<div class="rp-note">No hay pagos nuevos por confirmar en este mes.</div>' : '';
-    const n = twins(), marked = list.filter(p => checked(p, n));
+    const n = twins(), marked = list.filter(p => checked(p, n)), withCita = (links()?.chosen(marked.map(p => p.id)) || []).length;
     return `<div class="rp-box"><h2>Por confirmar</h2>
-      <p class="team-muted">Revisa, corrige el nombre si hace falta y confirma. Nada se suma hasta que confirmes.</p>
+      <p class="team-muted">Revisa, corrige el nombre si hace falta y confirma. Nada se suma hasta que confirmes. Al confirmar, el pago queda relacionado con la cita elegida; las que no elijas las puedes relacionar después.</p>
       <div class="rp-acts" style="justify-content:flex-start;margin:10px 0">${btn('all', 'Marcar todos')}${btn('none', 'Quitar marcas')}</div>
       ${list.map(p => `<div class="rp-row">
         <input type="checkbox" data-rp-check="${h(p.id)}" aria-label="Marcar pago de ${h(label(p))}"${checked(p, n) ? ' checked' : ''}${S.busy ? ' disabled' : ''}>
         <div><input class="rp-input" data-rp-name="${h(p.id)}" value="${h(nameOf(p))}" maxlength="80" placeholder="¿Quién pagó?" aria-label="Nombre de quien pagó"${S.busy ? ' disabled' : ''}>
           <div class="team-muted">${h(dayName(p.fecha))} · ${detail(p)}</div>
-          ${p.propio ? '<span class="rp-tag">Parece plata tuya pasada entre tus cuentas</span>' : ''}${n[twinKey(p)] > 1 ? '<span class="rp-tag">Puede estar repetido</span>' : ''}</div>
+          ${p.propio ? '<span class="rp-tag">Parece plata tuya pasada entre tus cuentas</span>' : ''}${n[twinKey(p)] > 1 ? '<span class="rp-tag">Puede estar repetido</span>' : ''}${links()?.suggest(p) || ''}</div>
         <div class="rp-value">${money(p.valor)}</div>
         <div class="rp-acts">${btn('discard', 'Descartar', p.id)}</div></div>`).join('')}
-      <div class="rp-acts" style="margin-top:14px">${btn('confirm', `Confirmar ${marked.length} · ${money(sum(marked))}`, '', 'btn-teal')}</div></div>`;
+      <div class="rp-acts" style="margin-top:14px">${btn('confirm', `Confirmar ${marked.length} · ${money(sum(marked))}${withCita ? ` · ${withCita} con cita` : ''}`, '', 'btn-teal')}</div></div>`;
   }
   function doubtsHtml() {
     if (!S.dudas.size) return '';
@@ -195,6 +206,7 @@
   function render() {
     const box = $('receivedPaymentsPanel'); if (!box) return;
     if (isAssistant()) { box.innerHTML = '<div class="rp-note">Esta sección es solo para Jessica.</div>'; return; }
+    const ready = links()?.sync(ctx());
     const good = by('CONFIRMADO'), day = bogotaToday(), current = S.month === day.slice(0, 7);
     const stat = (t, v) => `<div class="team-stat"><small>${t}</small><strong>${v}</strong></div>`;
     box.innerHTML = `
@@ -204,7 +216,7 @@
         <button type="button" class="btn btn-teal" data-rp="fetch"${S.busy || !S.loaded ? ' disabled' : ''}>Traer de Bancolombia y Nequi</button></div>
       <div role="status" aria-live="polite">${S.busy ? `<div class="rp-note">${h(S.busy)}</div>` : ''}${S.error ? `<div class="rp-note err">${h(S.error)}${S.loaded ? '' : ' ' + btn('reload', 'Reintentar')}</div>` : ''}</div>
       ${S.loaded ? `<div class="team-stats">${current ? stat('Hoy', money(sum(good.filter(p => p.fecha === day)))) : ''}${stat('Total del mes', money(sum(good)))}${BANKS.map(b => stat(b[1], money(sum(good.filter(p => p.banco === b[1]))))).join('')}</div>
-      ${global.PanelPaymentFees?.monthHtml(good) || ''}${proposalsHtml()}${doubtsHtml()}${links()?.html(ctx()) || ''}
+      ${global.PanelPaymentFees?.monthHtml(good) || ''}${proposalsHtml()}${doubtsHtml()}${links()?.html(ready) || ''}
       <div class="rp-box"><h2>Pagos confirmados</h2>
         <p class="team-muted" style="margin-bottom:10px">Confirmar un pago no marca citas como pagadas ni cambia el Resumen de Finanzas.</p>
         <input class="rp-input" type="search" data-rp-search placeholder="Buscar por nombre, banco o valor..." aria-label="Buscar pagos" value="${h(S.query)}" style="max-width:none">
@@ -226,7 +238,7 @@
     if (act === 'confirm') {
       const n = twins(), list = by('PENDIENTE').filter(x => checked(x, n));
       if (!list.length) { notify('Marca al menos un pago', 'err'); return; }
-      return void save(list.map(x => item(x, 'CONFIRMADO')), list.length === 1 ? 'Pago confirmado' : `${list.length} pagos confirmados`);
+      return void confirmAll(list);
     }
     if (!p) return;
     if (act === 'discard') return void save([item(p, 'DESCARTADO')], 'Descartado. Lo puedes recuperar abajo');
