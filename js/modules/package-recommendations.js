@@ -13,18 +13,42 @@
   const MODES = { PAGO_POR_SESION: 'Paga cada sesión', MITAD_Y_MITAD: '50% al inicio y 50% a la mitad', PAQUETE_COMPLETO: 'Completo (o con abonos)' };
   const METHODS = ['Transferencia', 'Efectivo', 'Nequi', 'Daviplata', 'Tarjeta'];
   const FS = 'background:var(--s2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-b);font-size:.84rem;padding:7px 9px;outline:none';
-  // Resultado de la valoración (Jessica, 15 dic 2026): separa a quien necesita
-  // readaptación de quien solo necesita descargas. Precios acordados.
-  const TIPOS = { READAPTACION: '🟢 Necesita readaptación', DESCARGAS: '🔵 Necesita descargas', CONTROL: '⚪ Solo control' };
-  const VALOR_SESION_PLAN = 50000, VALORACION = 80000;
-  const CLUB_LINK = 'https://mpago.la/2p6ao2r';
-  const PRESETS = {
-    READAPTACION: { tipo: 'READAPTACION', sesiones: 8, modo: 'MITAD_Y_MITAD', valor: 8 * VALOR_SESION_PLAN, abierto: false, nota: '' },
-    DESC_CUELLO: { tipo: 'DESCARGAS', subtipo: 'PLAN3_CUELLO', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 225000 * 0.9 - VALORACION, abierto: false, nota: 'Plan 3 descargas de cuello y espalda: $225.000 con 10% de descuento ($202.500) y la valoración de $80.000 abonada = $122.500. Las 3 descargas se usan en las próximas 2 semanas.' },
-    DESC_COMPLETA: { tipo: 'DESCARGAS', subtipo: 'PLAN3_COMPLETA', sesiones: 3, modo: 'PAQUETE_COMPLETO', valor: 330000 * 0.9 - VALORACION, abierto: false, nota: 'Plan 3 descargas completas: $330.000 con 10% de descuento ($297.000) y la valoración de $80.000 abonada = $217.000. Las 3 descargas se usan en las próximas 2 semanas.' },
-    CLUB: { tipo: 'DESCARGAS', subtipo: 'CLUB', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 75000, abierto: true, nota: 'Club cuello y espalda $75.000 al mes, cobro automático. Link: ' + CLUB_LINK },
-    CONTROL: { tipo: 'CONTROL', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 75000, abierto: true, nota: 'Agendar descarga suelta o control con fecha.' }
+  // Resultado de la valoración. Planes aprobados por Jessica el 28 dic 2026:
+  // la valoración queda incluida (15 % de descuento sobre la suma) si el plan
+  // se toma dentro de los 5 días siguientes. Precios de hoy (sede / domicilio);
+  // "paga" es lo que falta después de la valoración ya pagada.
+  const TIPOS = { READAPTACION: '🟢 Necesita readaptación', DESCARGAS: '🔵 Necesita descargas', CONTROL: '⚪ Mantenimiento o control', REMISION: '🟣 Remisión' };
+  const VALOR_SESION_PLAN = 50000, VALOR_SESION_PLAN_CASA = 65000, VALORACION = 80000, VALORACION_CASA = 95000, DIAS_OFERTA = 5;
+  const CLUB_LINK = 'https://mpago.la/2p6ao2r', CLUB_LINK_CASA = 'https://mpago.la/2rhJDjp';
+  const PLANES = {
+    ARR_CUELLO: { tipo: 'DESCARGAS', nombre: 'Arranque descarga cuello y espalda', incluye: 'valoración + 2 descargas en 14 días', sesiones: 2, total: [191000, 233000] },
+    ARR_COMPLETA: { tipo: 'DESCARGAS', nombre: 'Arranque descarga completa', incluye: 'valoración + 2 descargas completas en 14 días', sesiones: 2, total: [255000, 293000] },
+    MIXTO: { tipo: 'READAPTACION', nombre: 'Plan mixto', incluye: 'valoración + 1 descarga + 2 readaptación en 14 días', sesiones: 3, total: [250000, 301000] },
+    R4: { tipo: 'READAPTACION', nombre: 'Readaptación 4', incluye: 'valoración + 4 sesiones en 4 semanas', sesiones: 4, total: [306000, 370000] },
+    R8: { tipo: 'READAPTACION', nombre: 'Readaptación 8', incluye: '8 sesiones en 8 semanas, mitad al empezar y mitad a la mitad del plan', sesiones: 8, porSesion: [VALOR_SESION_PLAN, VALOR_SESION_PLAN_CASA] }
   };
+  const SUBS = { DESCARGAS: ['ARR_CUELLO', 'ARR_COMPLETA', 'CLUB'], READAPTACION: ['R4', 'MIXTO', 'R8'] };
+  function esCasa(c) { return /domic|casa/i.test(String((c && c.modalidad) || '')); }
+  function planPreset(key, casa) {
+    const pl = PLANES[key], i = casa ? 1 : 0;
+    if (pl.porSesion) return { tipo: pl.tipo, subtipo: key, sesiones: pl.sesiones, modo: 'MITAD_Y_MITAD', valor: pl.sesiones * pl.porSesion[i], abierto: false, nota: `${pl.nombre} (${casa ? 'domicilio' : 'sede'}): ${pl.incluye}. ${money(pl.porSesion[i])} por sesión.` };
+    const val = casa ? VALORACION_CASA : VALORACION, paga = pl.total[i] - val;
+    return { tipo: pl.tipo, subtipo: key, sesiones: pl.sesiones, modo: 'PAQUETE_COMPLETO', valor: paga, abierto: false, nota: `${pl.nombre} (${casa ? 'domicilio' : 'sede'}): ${pl.incluye}. Total ${money(pl.total[i])} con la valoración incluida; ya pagó ${money(val)}, paga ${money(paga)} completo al aceptar. Válido ${DIAS_OFERTA} días después de la valoración.` };
+  }
+  function preset(key, casa) {
+    if (PLANES[key]) return planPreset(key, casa);
+    if (key === 'READAPTACION') return planPreset('R4', casa);
+    if (key === 'DESC_CUELLO' || key === 'DESCARGAS') return planPreset('ARR_CUELLO', casa);
+    if (key === 'CLUB') return { tipo: 'DESCARGAS', subtipo: 'CLUB', sesiones: 0, modo: 'PAGO_POR_SESION', valor: casa ? 90000 : 75000, abierto: true, nota: `Club cuello y espalda ${casa ? '$90.000' : '$75.000'} al mes, cobro automático. Link: ${casa ? CLUB_LINK_CASA : CLUB_LINK}` };
+    if (key === 'CONTROL') return { tipo: 'CONTROL', sesiones: 0, modo: 'PAGO_POR_SESION', valor: casa ? 90000 : 75000, abierto: true, nota: 'Mantenimiento: ofrecer el Club o agendar descarga o control con fecha.' };
+    if (key === 'REMISION') return { tipo: 'REMISION', subtipo: 'REMISION', sesiones: 0, modo: 'PAGO_POR_SESION', valor: 0, abierto: true, nota: 'Remitido a médico o imagen. Agendar control cuando tenga el resultado.' };
+    return null;
+  }
+  function subLabel(key, casa) {
+    if (key === 'CLUB') return `Club · ${casa ? '$90.000' : '$75.000'} al mes`;
+    const pl = PLANES[key], i = casa ? 1 : 0;
+    return pl.porSesion ? `${pl.nombre} · ${money(pl.sesiones * pl.porSesion[i])}` : `${pl.nombre} · ${money(pl.total[i])} · paga ${money(pl.total[i] - (casa ? VALORACION_CASA : VALORACION))}`;
+  }
   let _editPhone = false, _form = '', _busy = false, _lastSync = 0, _preset = null;
 
   const $ = id => document.getElementById(id);
@@ -55,8 +79,10 @@
   }
   function describe(r) {
     const pre = r.tipo && TIPOS[r.tipo] ? TIPOS[r.tipo] + ' · ' : '';
-    if (r.subtipo === 'CLUB') return pre + 'Club de cuello y espalda · $75.000 al mes · cobro automático';
-    if (r.tipo === 'CONTROL') return pre + 'Descarga suelta o control con fecha';
+    if (r.subtipo === 'CLUB') return pre + 'Club de cuello y espalda · ' + money(r.valor || 75000) + ' al mes · cobro automático';
+    if (r.tipo === 'CONTROL') return pre + 'Club, descarga o control con fecha';
+    if (r.tipo === 'REMISION') return pre + 'Control cuando tenga el resultado';
+    if (PLANES[r.subtipo]) return pre + PLANES[r.subtipo].nombre + ' · ' + describeBase(r);
     return pre + describeBase(r);
   }
   function describeBase(r) {
@@ -75,9 +101,9 @@
   }
   // En readaptación el valor se calcula solo: sesiones × $50.000.
   function autoValue(prefix) {
-    if (!_preset || _preset.tipo !== 'READAPTACION' || $(prefix + 'Modo')?.value === 'PAGO_POR_SESION') return;
+    if (!_preset || _preset.subtipo !== 'R8' || $(prefix + 'Modo')?.value === 'PAGO_POR_SESION') return;
     const ses = parseInt($(prefix + 'Ses').value || '0', 10) || 0;
-    if (ses >= 2 && $(prefix + 'Val')) $(prefix + 'Val').value = money(ses * VALOR_SESION_PLAN);
+    if (ses >= 2 && $(prefix + 'Val')) $(prefix + 'Val').value = money(ses * (_preset.casa ? VALOR_SESION_PLAN_CASA : VALOR_SESION_PLAN));
   }
   function syncFields(prefix) {
     const abierto = $(prefix + 'Abierto').checked, modo = $(prefix + 'Modo');
@@ -122,7 +148,8 @@
     if (_form === 'rec:' + c.id) {
       const v = _preset || r || { sesiones: '', modo: 'MITAD_Y_MITAD', valor: 0, abierto: false };
       const tipo = v.tipo || '';
-      const subBtns = tipo === 'DESCARGAS' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[['DESC_CUELLO', '3 cuello y espalda · paga $122.500'], ['DESC_COMPLETA', '3 completas · paga $217.000'], ['CLUB', 'Club · $75.000 al mes']].map(([k, t]) => `<button type="button" class="btn btn-sm ${v.subtipo === PRESETS[k].subtipo ? 'btn-teal' : 'btn-ghost'}" onclick="PanelPackageRecommendations.pickResult('${id}','${k}')">${t}</button>`).join('')}</div>` : '';
+      const casa = esCasa(c);
+      const subBtns = SUBS[tipo] ? `<div style="font-size:.74rem;color:var(--muted);margin-top:6px">Ofrece un solo plan, el que corresponde (${casa ? 'domicilio' : 'sede'}):</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${SUBS[tipo].map(k => `<button type="button" class="btn btn-sm ${v.subtipo === k ? 'btn-teal' : 'btn-ghost'}" onclick="PanelPackageRecommendations.pickResult('${id}','${k}')">${h(subLabel(k, casa))}</button>`).join('')}</div>` : '';
       return box(`<b style="font-size:.84rem">${tipo ? h(TIPOS[tipo]) : '📦 Recomendar paquete'}</b>${subBtns}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">${fieldsHtml('pr', v)}
         <textarea id="prNota" rows="2" maxlength="300" placeholder="Nota para Michelle (opcional)" style="${FS};flex-basis:100%;resize:vertical">${h(v.nota || '')}</textarea></div>
@@ -136,15 +163,16 @@
     if (r && r.estado === 'PENDIENTE') return box(`<b style="font-size:.84rem">📦 Paquete recomendado · Michelle lo tiene en Hoy</b><div style="font-size:.8rem;margin:4px 0 8px">${h(describe(r))}${r.nota ? '<br>📝 ' + h(r.nota) : ''}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${michellePhone() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.notifyMichelle('${id}','texto')">💬 WhatsApp</button><button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.notifyMichelle('${id}','voz')">🎤 Nota de voz</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',true)">Cambiar</button></div>`);
     if (/valoraci/i.test(c.servicio || '')) return box(`<b style="font-size:.84rem">🩺 Resultado de la valoración</b>${r ? '<div style="font-size:.78rem;color:var(--muted);margin-top:2px">El paciente no tomó lo recomendado. Puedes marcar otra opción.</div>' : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.pickResult('${id}','READAPTACION')">${TIPOS.READAPTACION}</button>
-      <button type="button" class="btn btn-sm" style="background:#2563eb;color:#fff" onclick="PanelPackageRecommendations.pickResult('${id}','DESC_CUELLO')">${TIPOS.DESCARGAS}</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.pickResult('${id}','CONTROL')">${TIPOS.CONTROL}</button></div>`);
+      <button type="button" class="btn btn-sm" style="background:#2563eb;color:#fff" onclick="PanelPackageRecommendations.pickResult('${id}','ARR_CUELLO')">${TIPOS.DESCARGAS}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.pickResult('${id}','CONTROL')">${TIPOS.CONTROL}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.pickResult('${id}','REMISION')">${TIPOS.REMISION}</button></div>`);
     return box(`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:.8rem;color:var(--muted)">${r ? 'El paciente no tomó el paquete recomendado.' : '¿Necesita más sesiones? Michelle se encarga del paquete y los abonos.'}</span><button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openRecommend('${id}',true)">📦 Recomendar paquete</button></div>`);
   }
   function refreshDetail(citaId) { const b = $('prBox'), c = citaById(citaId); if (b && c) b.outerHTML = detailHtml(c); }
   function openRecommend(citaId, on) { _editPhone = false; _preset = null; _form = on ? 'rec:' + citaId : ''; refreshDetail(citaId); }
   function pickResult(citaId, key) {
-    const p = PRESETS[key]; if (!p) return;
-    _editPhone = false; _preset = { ...p }; _form = 'rec:' + citaId; refreshDetail(citaId);
+    const casa = esCasa(citaById(citaId)), p = preset(key, casa); if (!p) return;
+    _editPhone = false; _preset = { ...p, casa }; _form = 'rec:' + citaId; refreshDetail(citaId);
     if (p.abierto && $('prAbierto')) { $('prAbierto').checked = true; syncFields('pr'); }
   }
   function saveRecommendation(citaId, how) {
@@ -179,7 +207,9 @@
   function waUrl(r) {
     if (String(r.telefono || '').length !== 10) return '';
     const first = String(r.paciente || '').trim().split(/\s+/)[0];
-    if (r.subtipo === 'CLUB') return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Como hablamos en tu valoración, este es el link para inscribirte al Club: tu descarga de cuello y espalda cada mes por $75.000, con cobro automático y masaje de pies o facial de regalo en cada visita. ${CLUB_LINK} ¿Te ayudo a agendar tu primera cita?`)}`;
+    if (r.subtipo === 'CLUB') { const casa = Number(r.valor) === 90000; return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Como hablamos en tu valoración, este es el link para inscribirte al Club: tu descarga de cuello y espalda cada mes por ${casa ? '$90.000' : '$75.000'}, con cobro automático. ${casa ? CLUB_LINK_CASA : CLUB_LINK} ¿Te ayudo a agendar tu primera cita?`)}`; }
+    if (r.tipo === 'REMISION') return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Cuando tengas el resultado de tu consulta o examen, escríbenos y te agendamos el control. ¿Ya tienes fecha?`)}`;
+    if (PLANES[r.subtipo]) return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Como hablamos en tu valoración, te recomendamos el plan ${PLANES[r.subtipo].nombre}: ${PLANES[r.subtipo].incluye}.${r.valor ? ` Te queda en ${money(r.valor)}${PLANES[r.subtipo].porSesion ? ' (mitad al empezar y mitad a la mitad del plan)' : ', porque tu valoración ya queda incluida'}.` : ''} ¿Te ayudo a agendar tus sesiones?`)}`;
     if (r.tipo === 'CONTROL') return `https://wa.me/57${r.telefono}?text=${encodeURIComponent(`Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 ¿Agendamos tu próxima cita? Tengo estos horarios disponibles:`)}`;
     const plan = r.abierto ? 'continuar tu tratamiento por sesiones' : (r.sesiones ? `un paquete de ${r.sesiones} sesiones` : 'un paquete de sesiones');
     const val = r.valor ? ` El valor es ${money(r.valor)}${r.modo === 'PAGO_POR_SESION' ? ' por sesión' : ''}.` : '';
@@ -195,13 +225,13 @@
     if (sent === 1) return { n: 2, due: d >= 3, label: d >= 3 ? 'Toca seguimiento 2 (día 3)' : 'Seguimiento 2 el día 3' };
     return { n: 0, due: false, label: 'Ya se le escribió 2 veces: esperar al día 7' };
   }
-  function limitDate(r) { const t = Date.parse(r.at || ''); return isNaN(t) ? '' : fmtDate(new Date(t + 7 * DAY).toISOString().slice(0, 10)); }
+  function limitDate(r) { const t = Date.parse(r.at || ''); return isNaN(t) ? '' : fmtDate(new Date(t + DIAS_OFERTA * DAY).toISOString().slice(0, 10)); }
   function followText(r, n) {
     const first = String(r.paciente || '').trim().split(/\s+/)[0];
-    const what = r.subtipo === 'CLUB' ? 'el Club de descargas' : r.tipo === 'CONTROL' ? 'tu próxima cita' : 'el plan que te recomendamos en tu valoración';
+    const what = r.subtipo === 'CLUB' ? 'el Club de descargas' : (r.tipo === 'CONTROL' || r.tipo === 'REMISION') ? 'tu próxima cita' : 'el plan que te recomendamos en tu valoración';
     if (n === 3) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Si por ahora no puedes empezar ${what}, te podemos agendar una descarga para que sigas cuidándote. ¿Qué día te sirve?`;
-    if (n === 2) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Te recuerdo que ${what} con la valoración abonada está disponible hasta el ${limitDate(r)}. ¿Te reservo un espacio esta semana?`;
-    return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 ¿Pudiste revisar ${what}? Te guardo el abono de la valoración hasta el ${limitDate(r)}. ¿Te ayudo a agendar?`;
+    if (n === 2) return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 Te recuerdo que ${what} con la valoración incluida está disponible hasta el ${limitDate(r)}. ¿Te reservo un espacio esta semana?`;
+    return `Hola ${first}! Te escribe el equipo de Cuidándote Fisioterapia 💙 ¿Pudiste revisar ${what}? Te guardo el valor con la valoración incluida hasta el ${limitDate(r)}. ¿Te ayudo a agendar?`;
   }
   function followUrl(r, n) { return String(r.telefono || '').length === 10 ? `https://wa.me/57${r.telefono}?text=${encodeURIComponent(followText(r, n))}` : ''; }
   function markFollow(citaId) {
@@ -237,7 +267,7 @@
       <span style="font-size:.8rem;font-weight:700;color:${st.due ? '#b45309' : 'var(--muted)'}">📲 ${h(st.label)}${segs ? ` · escrito ${segs} ${segs === 1 ? 'vez' : 'veces'}` : ''}</span>
       ${st.due ? `<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${fu ? `<a class="btn btn-sm rx-wa" href="${h(fu)}" target="_blank" rel="noopener" onclick="${st.n === 3 ? '' : `setTimeout(()=>PanelPackageRecommendations.markFollow('${id}'),300)`}">WhatsApp de seguimiento</a>` : ''}${st.n === 3 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.toReactivation('${id}')">Pasar a Reactivación</button>` : `<button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.markFollow('${id}')">Ya le escribí</button>`}</span>` : ''}</div>
       <div class="rx-actions">${wa ? `<a class="btn btn-sm rx-wa" href="${h(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-      ${r.subtipo === 'CLUB' || r.tipo === 'CONTROL' ? `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.markDone('${id}')">${r.subtipo === 'CLUB' ? 'Se inscribió al Club' : 'Ya quedó agendado'}</button>` : `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('new:${id}')">Aceptó: crear paquete</button>`}
+      ${r.subtipo === 'CLUB' || r.tipo === 'CONTROL' || r.tipo === 'REMISION' ? `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.markDone('${id}')">${r.subtipo === 'CLUB' ? 'Se inscribió al Club' : 'Ya quedó agendado'}</button>` : `<button type="button" class="btn btn-teal btn-sm" onclick="PanelPackageRecommendations.openForm('new:${id}')">Aceptó: crear paquete</button>`}
       <button type="button" class="btn btn-ghost btn-sm" onclick="PanelPackageRecommendations.decline('${id}')">No lo tomó</button></div>${form}</div>`;
   }
   function balanceRow(x) {
@@ -274,9 +304,10 @@
   function monthSummary() {
     const m = today().slice(0, 7), recs = all().filter(r => r.tipo && String(r.fecha || r.at || '').slice(0, 7) === m);
     if (!recs.length) return '';
-    return '<div style="font-size:.78rem;color:var(--muted);margin:4px 0 8px">Valoraciones de este mes: ' + Object.keys(TIPOS).map(t => {
-      const g = recs.filter(r => r.tipo === t); return `${TIPOS[t]} ${g.length} (${g.filter(r => r.estado === 'CREADO').length} compraron)`;
-    }).join(' · ') + '</div>';
+    const ok = recs.filter(r => r.estado === 'CREADO').length, pct = Math.round(ok * 100 / recs.length);
+    return `<div style="font-size:.78rem;color:var(--muted);margin:4px 0 8px"><b style="color:${pct >= 80 ? '#15803d' : '#b45309'}">Salieron con siguiente paso: ${ok} de ${recs.length} (${pct} %) · meta 80 %</b><br>` + Object.keys(TIPOS).map(t => {
+      const g = recs.filter(r => r.tipo === t); return g.length ? `${TIPOS[t]} ${g.length} (${g.filter(r => r.estado === 'CREADO').length} tomaron)` : '';
+    }).filter(Boolean).join(' · ') + '</div>';
   }
   function decline(citaId) {
     const r = get(citaId); if (!r || !confirm(`¿${r.paciente} no tomó el paquete? Sale de la lista.`)) return;
