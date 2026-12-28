@@ -386,7 +386,7 @@ function editarCita(id) {
     document.getElementById('editFecha').value  = normDate(c.fecha);
     document.getElementById('editPrecio').value = c.precio || '';
     document.getElementById('editNotas').value  = c.notas  || '';
-    global.PanelProfessionals?.fillSelect?.(document.getElementById('editAtendidoPor'), c.profesionalId || '', 'Sin asignar');
+    global.PanelProfessionals?.fillSelect?.(document.getElementById('editAtendidoPor'), global.PanelProfessionals?.choiceOf ? global.PanelProfessionals.choiceOf(c) : (c.profesionalId || ''), 'Sin asignar');
     global.PanelPatientOrigin?.fill?.('edit', { origen: c.origen || '', detalle: c.origenDetalle || '', nota: c.origenNota || '', hint: c.origen ? '' : 'Esta cita no tenía origen registrado; queda Institucional si no lo cambias.' });
 
     // Servicio — buscar por texto (opciones con y sin optgroup)
@@ -477,7 +477,7 @@ async function guardarEdicion() {
   if (!validateNoMidnight(hora, 'guardar la cita')) return;
   const origenNuevo = global.PanelPatientOrigin?.read?.('edit') || null;
   const origenChanged = Boolean(origenNuevo) && (origenNuevo.origen !== (anterior?.origen || '') || origenNuevo.detalle !== (anterior?.origenDetalle || '') || origenNuevo.nota !== (anterior?.origenNota || ''));
-  const proChanged = Boolean(atendidoPor) && String(atendidoPor) !== String(anterior?.profesionalId || '');
+  const proChanged = Boolean(atendidoPor) && String(atendidoPor) !== String(global.PanelProfessionals?.choiceOf ? global.PanelProfessionals.choiceOf(anterior) : (anterior?.profesionalId || ''));
   const proError = atendidoPor ? global.PanelProfessionals?.validate?.(atendidoPor, servicio) : '';
   if (proError) { alert(proError); return; }
   const btn = document.getElementById('editSaveBtn');

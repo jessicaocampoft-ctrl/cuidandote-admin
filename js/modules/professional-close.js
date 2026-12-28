@@ -57,7 +57,7 @@
   }
   function savedFor(c) {
     const a = _data && _data.asignaciones && _data.asignaciones[c.id];
-    if (a && a.fuente === 'guardado') return a.profesionalId;
+    if (a && a.fuente === 'guardado') return global.PanelProfessionals?.isJoint?.({ id: c.id, profesionalId: a.profesionalId }) ? 'j:' + global.PanelProfessionals.jointWith(c.id) : a.profesionalId;
     if (isNoShow(c)) return NO_SHOW;
     return '';
   }
@@ -139,6 +139,9 @@
       const color = colorFor(p.id);
       const first = String(p.nombre || '').split(/\s+/)[0];
       return `<button type="button" class="pc-pill${active ? ' active' : ''}" style="--pc:${color}" aria-pressed="${active}" title="${escHtml(p.nombre)}" onclick="PanelProfessionalClose.choose('${attr(c.id)}','${attr(p.id)}')">${escHtml(first)}</button>`;
+    }).join('') + (global.PanelProfessionals?.jointOptions?.(professionals()) || []).map(o => {
+      const active = choice === o.value;
+      return `<button type="button" class="pc-pill${active ? ' active' : ''}" style="--pc:${colorFor(o.id)}" aria-pressed="${active}" title="Atendieron juntas" onclick="PanelProfessionalClose.choose('${attr(c.id)}','${attr(o.value)}')">${escHtml(o.label)}</button>`;
     }).join('');
     const noShow = `<button type="button" class="pc-pill pc-noshow${choice === NO_SHOW ? ' active' : ''}" aria-pressed="${choice === NO_SHOW}" onclick="PanelProfessionalClose.choose('${attr(c.id)}','${NO_SHOW}')">No vino</button>`;
     let note = '';
@@ -396,12 +399,15 @@
     _saving = true; rerender();
     const problems = [];
     try {
-      const assign = changes.filter(c => choiceFor(c) !== NO_SHOW).map(c => ({ citaId: c.id, profesionalId: choiceFor(c) }));
+      const P = global.PanelProfessionals, split = v => (P?.parse ? P.parse(v) : { proId: v, joint: false });
+      const assign = changes.filter(c => choiceFor(c) !== NO_SHOW).map(c => ({ citaId: c.id, profesionalId: split(choiceFor(c)).proId, joint: split(choiceFor(c)).joint }));
       if (assign.length) {
-        const data = encodeURIComponent(JSON.stringify({ fecha: currentDate(), items: assign }));
+        const data = encodeURIComponent(JSON.stringify({ fecha: currentDate(), items: assign.map(({ citaId, profesionalId }) => ({ citaId, profesionalId })) }));
         const d = await fetch(`${APPS_SCRIPT_URL}?action=saveProfessionalClose&token=${encodeURIComponent(TOKEN)}&data=${data}`, { cache: 'no-store' }).then(r => r.json());
         if (!d || !d.ok) throw new Error((d && d.error) || 'No se pudo guardar el profesional');
         (d.results || []).forEach(r => { if (!r.ok) problems.push(r.error || 'Cita sin guardar'); });
+        const failed = new Set((d.results || []).filter(r => !r.ok).map(r => String(r.citaId || '')));
+        assign.forEach(a => { if (!failed.has(String(a.citaId))) P?.setJoint?.(a.citaId, a.joint); });
         // Mantiene el campo "Atendido por" de la cita alineado con el cierre.
         assign.forEach(a => {
           const pro = professionals().find(p => p.id === a.profesionalId);

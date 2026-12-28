@@ -344,11 +344,12 @@ async function submitAdminBookingMulti() {
   const serv = document.getElementById('ncService').value;
   const mod  = document.getElementById('ncMod').value;
   if (!name || !serv) { toast('Completa los campos obligatorios (*)','err'); return; }
-  const proId = document.getElementById('ncAtendidoPor')?.value || '';
+  const proSel = document.getElementById('ncAtendidoPor')?.value || '';
+  const proId = global.PanelProfessionals?.parse ? global.PanelProfessionals.parse(proSel).proId : proSel;
   // Sin profesional se puede agendar: queda "Sin asignar" y se elige después.
   const referido = global.PanelReferralPayments?.read?.('nc') || { ok: true, value: null };
   if (!referido.ok) { toast(referido.error, 'err'); return; }
-  const proError = proId ? global.PanelProfessionals?.validate?.(proId, serv) : '';
+  const proError = proSel ? global.PanelProfessionals?.validate?.(proSel, serv) : '';
   if (proError) { alert(proError); return; }
 
   // Reunir fechas según modo
@@ -499,7 +500,7 @@ async function submitAdminBookingMulti() {
       const d = await createAdminBooking(data);
       creadas++;
       _addOptimisticAppointment(data, d);
-      await _assignProfessional(d.id, data.profesionalId, avisosProfesional);
+      await _assignProfessional(d.id, proSel, avisosProfesional);
       await _saveOrigin(d.id, origen, avisosProfesional);
       // Con varias fechas, el referido se paga una sola vez: en la primera cita creada.
       // Salvo el entrenador al que se le paga por cada cita.
@@ -521,7 +522,7 @@ async function submitAdminBookingMulti() {
         const d2 = await createAdminBooking(data2);
         creadas++;
         _addOptimisticAppointment(data2, d2);
-        await _assignProfessional(d2.id, data2.profesionalId, avisosProfesional);
+        await _assignProfessional(d2.id, proSel, avisosProfesional);
         await _saveOrigin(d2.id, origen, avisosProfesional);
       } catch(e) {
         errores++;

@@ -43,10 +43,43 @@
     });
     return n;
   }
+  // ---------- atención conjunta (Jessica y otra profesional) ----------
+  // En el servidor la cita queda de Jessica: no cuenta como atención de la otra para su meta ni su bono.
+  // Con quién atendió se guarda en atencion_conjunta_<cita>. Valor de los selectores: "j:<id de la otra>".
+  const JOINT = 'j:', JOINT_KEY = 'atencion_conjunta_';
+  function parse(value) {
+    const v = String(value || '');
+    if (!v.startsWith(JOINT)) return { proId: v, joint: '' };
+    return { proId: defaultId(), joint: v.slice(JOINT.length) };
+  }
+  function jointWith(citaId) {
+    try { const r = JSON.parse((typeof kvGet === 'function' ? kvGet(JOINT_KEY + citaId) : '') || 'null'); return r && r.con ? String(r.con) : ''; } catch (_) { return ''; }
+  }
+  function isJoint(c) { return !!(c && c.profesionalId && jointWith(c.id) && String(c.profesionalId) === defaultId() && jointWith(c.id) !== defaultId()); }
+  function choiceOf(c) { return !c || !c.profesionalId ? '' : (isJoint(c) ? JOINT + jointWith(c.id) : String(c.profesionalId)); }
+  function setJoint(citaId, otherId) {
+    if (typeof kvSet !== 'function' || !citaId) return;
+    const key = JOINT_KEY + citaId;
+    if (otherId) kvSet(key, JSON.stringify({ con: String(otherId), at: new Date().toISOString() }));
+    else if (jointWith(citaId) && typeof kvRemove === 'function') kvRemove(key);
+  }
+  function jointOptions(pros) {
+    const j = defaultPro(); if (!j) return [];
+    const jf = String(j.nombre).split(/\s+/)[0];
+    return (pros || list()).filter(p => String(p.id) !== String(j.id)).map(p => ({ value: JOINT + p.id, id: String(p.id), label: `${jf} y ${String(p.nombre).split(/\s+/)[0]}` }));
+  }
+  function label(c) {
+    if (!c || !c.profesionalId) return '';
+    const name = String(c.profesional || (byId(c.profesionalId) || {}).nombre || '').split(/\s+/)[0];
+    return isJoint(c) ? `${name} y ${firstName(jointWith(c.id))}` : name;
+  }
+
   function firstName(id) { const p = byId(id); return p ? String(p.nombre).split(/\s+/)[0] : ''; }
 
   // Mensaje de error si esa profesional no puede atender ese servicio.
-  function validate(proId, servicio) {
+  function validate(value, servicio) {
+    const { proId, joint } = parse(value);
+    if (joint) return '';
     const p = byId(proId);
     if (p && p.sinValoracion && plain(servicio).includes('valoracion')) {
       return `${p.nombre} no realiza valoraciones. Asigna la cita a otra profesional.`;
@@ -59,8 +92,9 @@
     const current = selectedId != null ? String(selectedId) : el.value;
     const pros = list();
     el.innerHTML = `<option value="">${escHtml(placeholder || '— Elige profesional —')}</option>` +
-      pros.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.nombre)}</option>`).join('');
-    if (current && pros.some(p => String(p.id) === current)) el.value = current;
+      pros.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.nombre)}</option>`).join('') +
+      (jointOptions(pros).length ? `<optgroup label="Atendieron juntas">${jointOptions(pros).map(o => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join('')}</optgroup>` : '');
+    if (current && [...el.options].some(o => o.value === current)) el.value = current;
   }
 
   function fillAgendaFilter() {
@@ -77,17 +111,20 @@
   function filterAppointments(citas, value) {
     if (!value) return citas;
     if (value === NONE) return citas.filter(c => !c._esEvento && !c.profesionalId);
-    return citas.filter(c => !c._esEvento && String(c.profesionalId || '') === String(value));
+    // Las citas atendidas juntas salen en el filtro de las dos.
+    return citas.filter(c => !c._esEvento && (String(c.profesionalId || '') === String(value) || (isJoint(c) && jointWith(c.id) === String(value))));
   }
 
   function chip(c) {
     if (!c || c._esEvento) return '';
     if (!c.profesionalId) return '<span class="pro-chip pro-chip-none" title="Sin profesional asignada">Sin asignar</span>';
+    if (isJoint(c)) return `<span class="pro-chip" style="--pc:${color(c.profesionalId)}" title="Atendieron juntas">${escHtml(label(c))}</span>`;
     const name = c.profesional || (byId(c.profesionalId) || {}).nombre || 'Profesional';
     return `<span class="pro-chip" style="--pc:${color(c.profesionalId)}" title="Profesional responsable">${escHtml(String(name).split(/\s+/)[0])}</span>`;
   }
 
-  async function assign(citaId, proId, origen) {
+  async function assign(citaId, value, origen) {
+    const { proId, joint } = parse(value);
     if (!citaId || !proId) return { ok: false, error: 'Falta cita o profesional' };
     const params = new URLSearchParams({ action: 'setAppointmentProfessional', token: TOKEN, citaId, profesionalId: proId, origen: origen || 'Edición de cita' });
     const d = await fetch(`${APPS_SCRIPT_URL}?${params.toString()}`, { cache: 'no-store' }).then(r => r.json());
@@ -98,6 +135,7 @@
         if (c) { c.profesionalId = proId; c.profesional = p ? p.nombre : ''; }
         if (p) global.PanelAppointmentProvider?.set?.(citaId, String(p.nombre).split(/\s+/)[0]);
       } catch (_) {}
+      setJoint(citaId, joint);
     }
     return d || { ok: false, error: 'Sin respuesta del servidor' };
   }
@@ -138,5 +176,5 @@
     try { global.PanelDailyControl?.renderDailyControl?.(); } catch (_) {}
   }, 1000);
 
-  global.PanelProfessionals = Object.freeze({ list, byId, defaultId, applyDefault, color, firstName, validate, fillSelect, fillAgendaFilter, filterAppointments, chip, assign, refreshControls, NONE });
+  global.PanelProfessionals = Object.freeze({ parse, jointWith, isJoint, choiceOf, setJoint, jointOptions, label, list, byId, defaultId, applyDefault, color, firstName, validate, fillSelect, fillAgendaFilter, filterAppointments, chip, assign, refreshControls, NONE });
 })(window);
