@@ -25,6 +25,7 @@ const files = [
   'js/modules/received-payments.js',
   'js/modules/received-payments-match.js',
   'js/modules/received-payments-links.js',
+  'js/modules/finance-close.js',
   'js/modules/trainer-payments.js',
   'js/modules/package-income.js',
   'js/modules/plan-list.js',
