@@ -12,7 +12,7 @@
   const DEFAULT = 'Institucional';
   const CATEGORIES = [
     { value: 'Redes-Miguel', label: 'Redes sociales (Miguel)', details: ['Instagram', 'Estado de WhatsApp', 'Facebook', 'TikTok'] },
-    { value: 'Captación directa-Michelle', label: 'Captación directa (Michelle)', details: ['WhatsApp o llamada', 'Google', 'Página web', 'Referido de otro paciente'] },
+    { value: 'Captación directa-Michelle', label: 'Captación directa (Michelle)', details: ['WhatsApp o llamada', 'Google', 'Google Maps', 'ChatGPT u otra IA', 'Página web', 'Referido de otro paciente', 'Voz a voz'] },
     { value: 'Referido-Natalia', label: 'Referido de Natalia', details: [] },
     { value: 'Institucional', label: 'Institucional', details: ['Jornada', 'Convenio', 'Empresa'] }
   ];
