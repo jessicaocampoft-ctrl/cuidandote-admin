@@ -22,7 +22,7 @@
   const dayNum = d => Math.round(Date.parse(d + 'T00:00:00Z') / 864e5);
   const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
   const same = (a, b) => Math.abs(a - b) < 1;
-  const side = (a, b) => a.day === b.day && a.ini != null && b.ini != null && Math.abs(a.ini - b.ini) <= 30;
+  const side = (a, b, max = 10) => a.day === b.day && a.ini != null && b.ini != null && Math.abs(a.ini - b.ini) <= max;
 
   // 'si' = nombre y apellido; 'algo' = comparten una palabra; '' = nada en común.
   // Los bancos cortan los nombres: vale el comienzo de la palabra o una inicial.
@@ -161,7 +161,7 @@
       const known = new Set(found.map(f => f.set.map(x => x.c.id).sort().join())), out = window.filter(x => x.t.salida && (x.who || (x.t.cerca && (data.conPagadas || x.c.pagada !== 'si'))) && x.c.target < p.valor);
       out.forEach((x, i) => out.slice(i + 1).forEach(y => {
         const sum = x.c.target + y.c.target, exact = same(sum, p.valor);
-        if (!side(x.c, y.c) || known.has([x.c.id, y.c.id].sort().join()) || !(exact || ((x.who || y.who) && Math.abs(sum - p.valor) <= sum * NEAR))) return;
+        if (!side(x.c, y.c, 30) || known.has([x.c.id, y.c.id].sort().join()) || !(exact || (((x.who && y.who) || ((x.who || y.who) && side(x.c, y.c))) && Math.abs(sum - p.valor) <= sum * NEAR))) return;
         found.push({ set: [x, y], sum, oneDay: true, salida: true });
       }));
       return found.filter(f => f.salida || (f.set.some(x => !x.junto) && together(f.set))).map(({ set, sum, oneDay, salida }) => {
