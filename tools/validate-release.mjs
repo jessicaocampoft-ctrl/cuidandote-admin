@@ -87,7 +87,7 @@ if (!html.includes('payments.js?v=20261226-unido')) fail('pagos no tiene una ver
 if (!html.includes('message-library.js?v=20261001-persistent-delete') || !messages.includes('_mensajesDisponibles')) fail('falta la biblioteca de atención al cliente');
 if (!packages.includes('reserveSessionForAppointment') || !packages.includes('reservasCitas')) fail('falta el consecutivo de sesiones reservadas para paquetes');
 if (!fs.readFileSync(`${root}/js/modules/agenda.js`, 'utf8').includes('Citas canceladas')) fail('falta la sección separada para citas canceladas');
-if (!html.includes('packages.js?v=20261226-unido') || !html.includes('appointment-create.js?v=20261228-juntas')) fail('falta la versión de caché para vincular paquetes');
+if (!html.includes('packages.js?v=20261228-no-asistio') || !html.includes('appointment-create.js?v=20261228-plan-activo')) fail('falta la versión de caché para vincular paquetes');
 if (!html.includes('waitlist.js?v=20261010-pending-scheduling') || !waitlist.includes('Pendientes por agendar')) fail('falta la lista de pendientes por agendar');
 if (!dailyControl.includes("showView('espera')")) fail('falta el acceso rápido a pendientes por agendar');
 if (!functionalTraining.includes('CAPACITY = 4') || !functionalTraining.includes("'05:00'")) fail('falta la capacidad u horario del entrenamiento funcional');

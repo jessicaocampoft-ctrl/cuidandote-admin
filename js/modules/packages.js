@@ -100,11 +100,19 @@ function closeOpenPackage(id) {
   toast('Paquete cerrado');
 }
 
+// Si el paciente no asistió, conserva la sesión: su reserva no ocupa cupo y se reprograma.
+function _citaNoAsistio(id) {
+  try {
+    const c = (allData?.citas || []).find(x => String(x.id) === String(id));
+    return !!c && (c.estadoCita === 'NO_ASISTIO' || /no asisti/i.test(String(c.estado || '')));
+  } catch (_) { return false; }
+}
+
 function getPackageSessionCounts(p) {
   const consumos = Array.isArray(p?.consumoCitas) ? p.consumoCitas : [];
   const reservas = Array.isArray(p?.reservasCitas) ? p.reservasCitas : [];
   const consumedIds = new Set(consumos.map(item => String(item.id)));
-  const reserved = reservas.filter(item => !consumedIds.has(String(item.id)));
+  const reserved = reservas.filter(item => !consumedIds.has(String(item.id)) && !_citaNoAsistio(item.id));
   const used = Math.max(Number(p?.consumidas || 0), consumos.length);
   const total = Math.max(0, Number(p?.sesiones || 0));
   return { total, used, reserved: reserved.length, available: Math.max(0, total - used - reserved.length) };
@@ -485,7 +493,7 @@ function reserveSessionForAppointment(cita) {
   p.reservasCitas = Array.isArray(p.reservasCitas) ? p.reservasCitas : [];
   const usedNumbers = new Set([
     ...(p.consumoCitas || []),
-    ...p.reservasCitas
+    ...p.reservasCitas.filter(item => !_citaNoAsistio(item.id))
   ].map(item => Number(item.sesion)).filter(Number.isFinite));
   let sesion = Math.max(1, Number(p.consumidas || 0) + 1);
   while (usedNumbers.has(sesion) && sesion <= Number(p.sesiones || 0)) sesion++;

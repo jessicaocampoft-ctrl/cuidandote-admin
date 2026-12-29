@@ -115,6 +115,7 @@ function refreshPackageLinkForPatient() {
   global.PanelReferralPayments?.suggestFromOrigin?.();
   const paquetes = global.PanelPackages?.getActivePackagesForPatient?.(paciente) || [];
   link.value = '';
+  delete link.dataset.declined;
   choices.innerHTML = paquetes.map(p => {
     const conteo = global.PanelPackages?.getPackageSessionCounts?.(p) || {};
     const restantes = Math.max(0, Number(conteo.available ?? (Number(p.sesiones || 0) - Number(p.consumidas || 0))));
@@ -250,6 +251,7 @@ function selectPackageForAppointment(id) {
   const link = document.getElementById('ncPackageLink');
   if (!link) return;
   link.value = id || '';
+  if (id) delete link.dataset.declined; else link.dataset.declined = '1';
   if (id && global.PanelGiftVouchers?.selectedForBooking?.()) global.PanelGiftVouchers.selectForBooking('');
   document.querySelectorAll('#ncPackageChoices .package-link-option').forEach(button => {
     const selected = button.dataset.packageId === link.value;
@@ -423,6 +425,12 @@ async function submitAdminBookingMulti() {
 
   const giftVoucher = isCourtesy ? null : (global.PanelGiftVouchers?.selectedForBooking?.() || null);
   const newPackage = (isCourtesy || giftVoucher) ? null : _newPackageData();
+  // Paciente con plan activo y la cita sin plan: cobraría aparte y no descontaría sesión.
+  if (!isCourtesy && !giftVoucher && !newPackage && !(document.getElementById('ncPackageLink')?.value) && document.getElementById('ncPackageLink')?.dataset.declined !== '1') {
+    const act = global.PanelPackages?.getActivePackagesForPatient?.({ nombre: name, telefono: phone }) || [];
+    if (act.length && !confirm(`${name} tiene un plan activo (${act.map(p => p.nombre || 'Plan').join(', ')}) y esta cita no lo está usando.\n\nSi la guardas así, se cobra aparte y no descuenta sesión del plan.\n\n¿Guardar sin usar el plan? (Cancela para elegir el plan arriba.)`)) { restoreSubmitButton(); return; }
+  }
+  if (newPackage && !global.PanelPlanReview?.confirmSecondPlan?.(name, phone) && global.PanelPlanReview) { restoreSubmitButton(); return; }
   if (newPackage) {
     if (!(newPackage.sesiones >= 2) || !(newPackage.valor > 0)) { toast('Completa las sesiones y el valor del paquete nuevo', 'err'); restoreSubmitButton(); return; }
     if (newPackage.modo === 'PAQUETE_COMPLETO' && newPackage.abono > newPackage.valor) { toast('El abono no puede superar el valor del paquete', 'err'); restoreSubmitButton(); return; }

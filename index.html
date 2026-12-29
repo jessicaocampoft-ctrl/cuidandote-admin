@@ -3631,6 +3631,7 @@ Primero evaluamos cómo está el cuerpo ahora, luego tratamos, luego te enseñam
         </div>
         <div id="pkLista"></div>
       </div>
+      <div id="pkRevision"></div>
     </section>
 
     <!-- ── ENTRENAMIENTO FUNCIONAL ── -->
@@ -12170,6 +12171,7 @@ function guardarPaqueteAsignado() {
       {numero:2, valor:Math.max(0, valorTotal - primerPago), pagado:otrosAbonos, estado:saldoInicial > 0 ? 'PENDIENTE' : 'PAGADA', concepto:`Segunda cuota · antes de sesión ${sesionCobro}`, cobrarAntesSesion:sesionCobro}
     ]
     : [{numero:1, valor:valorTotal, pagado:abonado, estado:saldoInicial > 0 ? 'PENDIENTE' : 'PAGADA', concepto:'Pago completo'}]);
+  if (window.PanelPlanReview && !window.PanelPlanReview.confirmSecondPlan(paciente, tel)) return;
   const asignados = _getPkAsignados();
   asignados.push({ id:'pk_'+Date.now(), paciente, telefono:tel, nombre, sesiones, consumidas: consumidas + carga.consumoCitas.length, sesionesIniciales:consumidas, consumoCitas:carga.consumoCitas, reservasCitas:carga.reservasCitas, abonos:carga.abonos, porAbonos:true, precio:pl?.precio||'', valorTotal: modalidadPago === 'PAGO_POR_SESION' ? valorPorSesion * sesiones : valorTotal, abonado: modalidadPago === 'PAGO_POR_SESION' ? 0 : abonado, modalidadPago, planCuotas, cuotas, valorPorSesion, fechaCompra:fechaC, vencimiento:vigD.toLocalDateStr(), notas });
   _savePkAsignados(asignados);
@@ -13452,12 +13454,12 @@ document.addEventListener('DOMContentLoaded', () => {
   <script src="js/modules/professionals.js?v=20261228-juntas"></script>
   <script src="js/modules/reactivation.js?v=20261217-m7b"></script>
   <script src="js/modules/patient-origin.js?v=20261228-origen3"></script>
-  <script src="js/modules/appointment-create.js?v=20261228-juntas"></script>
+  <script src="js/modules/appointment-create.js?v=20261228-plan-activo"></script>
   <script src="js/modules/appointment-edit.js?v=20261228-juntas"></script>
 <script src="js/modules/team.js?v=20261219-dos-franjas"></script>
   <script src="js/modules/database.js?v=20261103-resilient-booking"></script>
   <script src="js/modules/referrals.js"></script>
-<script src="js/modules/packages.js?v=20261226-unido"></script>
+<script src="js/modules/packages.js?v=20261228-no-asistio"></script>
   <script src="js/modules/package-income.js?v=20261226-saldo-favor"></script>
   <script src="js/modules/plan-list.js?v=20261226-unido"></script>
   <script src="js/modules/package-load.js?v=20261214-carga"></script>
@@ -13481,6 +13483,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/modules/commercial-incentives.js?v=20261118-michelle-commercial-commissions"></script>
 <script src="js/modules/additional-services.js?v=20261220-botas"></script>
 <script src="js/modules/package-recommendations.js?v=20261228-planes-valoracion"></script>
+<script src="js/modules/plan-review.js?v=20261228-revision"></script>
 <script src="js/modules/gift-vouchers.js?v=20261221-ya-se-uso"></script>
 <script src="js/modules/trainer-payments.js?v=20261220-monto-extra"></script>
 <script src="js/modules/referral-payments.js?v=20261221-equipo"></script>
